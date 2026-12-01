@@ -20,11 +20,12 @@ let usage = null; // { items: { id: totals }, ... } from /api/usage
 let flows = null; // { flows: [...] } from /api/flows
 let runs = []; // runs of workflow skills, from /api/runs
 let live = null; // sessions inside a skill call now, from /api/live
+const wfInfo = new Map(); // workflow id -> { steps, measure }, for the overview and the list
 const ui = {
   view: 'list', flow: '', // the list, or workflow candidates
   peek: null, // { id, tab }: an item shown in the side panel
   wf: null, // the workflow being edited: { id (null when new), draft, location, preview, measure }
-  wfTab: 'edit', // for a saved workflow: 'runs' | 'measure' | 'edit'
+  wfTab: 'edit', // 'view' (its runs and numbers on one page) or 'edit'
   sel: '', range: '30d', // sel '' shows the skill map
   folds: new Set(), // folded sections left open, kept across redraws
   q: '', kind: 'all', showOff: false, sort: 'calls',
@@ -619,39 +620,87 @@ function stepAt(path) {
 }
 
 function startWorkflow(draft, id = null, location = 'user', hand = false) {
-  if (!id) ui.wfTab = 'edit';
+  ui.wfTab = id ? 'view' : 'edit';
   ui.view = 'workflows';
   ui.wf = { id, draft, location, preview: null, hand };
   ui.peek = null;
   render();
   if (!hand) previewSoon(0);
   loadRuns();
-  if (hand && ui.wfTab === 'measure') loadMeasure();
+  if (id) loadMeasure();
 }
 
 async function openWorkflow(id) {
   const r = await api(`/api/workflows/${encodeURIComponent(id)}`);
   if (!r.ok) return toast(tr('errGeneric', { message: r.data.error || r.status }));
-  // Written by hand: read-only, so runs and measure only
-  ui.wfTab = runs.some((x) => x.workflowId === id) ? 'runs' : r.data.hand ? 'measure' : 'edit';
   startWorkflow(r.data.workflow, id, r.data.location, !!r.data.hand);
 }
+
+// Step shapes, the same everywhere: skill = dot, agent = square, check = diamond, repeat = ring
+const shape = (type, title = '') => `<span class="sh ${esc(type)}"${title ? ` title="${esc(title)}"` : ''}></span>`;
+// Steps in order, a repeat followed by the steps inside it: [{ path, type, label, step }]
+function flatSteps(steps, prefix = '') {
+  return (steps || []).flatMap((st, i) => {
+    const path = `${prefix}${i + 1}`;
+    const one = { path, type: st.type, label: stepLabel(st), step: st };
+    return st.type === 'loop' ? [one, ...flatSteps(st.steps, `${path}.`)] : [one];
+  });
+}
+const liveRuns = (id) => runs.filter((r) => r.workflowId === id && (r.state === 'running' || r.state === 'waiting')).length;
+const liveDot = (id) => { const n = liveRuns(id); return n ? `<span class="live" data-tip="${esc(tr('nRunning', { n }))}" aria-label="${esc(tr('nRunning', { n }))}"></span>` : ''; };
+const wfLists = () => [['wfGroupMade', inv.items.filter((i) => i.workflow), 'noWorkflows'], ['wfGroupHand', inv.items.filter((i) => i.handWorkflow && !isOff(i)), 'noHandWorkflows']];
 
 function renderWfSide() {
   const side = $('#side');
   if (!inv) { side.innerHTML = `<div class="side-empty">${esc(tr('loading'))}</div>`; return; }
-  const row = (it) => {
-    const live = runs.filter((r) => r.workflowId === it.id && (r.state === 'running' || r.state === 'waiting')).length;
-    return `<button class="row-btn${ui.wf?.id === it.id ? ' on' : ''}" type="button" data-wfopen="${it.id}"><span class="nm">${esc(it.name)}</span>${live ? `<span class="badge run">${esc(tr('nRunning', { n: live }))}</span>` : ''}<span class="c">${esc(it.source === 'user' ? '~/.claude' : it.ownerLabel)}</span></button>`;
-  };
-  const group = (label, list, empty) => `<section class="grp-wrap"><div class="grp" role="heading" aria-level="2">${esc(label)}<span class="grow"></span><span class="n">${fmtN(list.length)}</span></div>
-      <div class="grp-body">${list.map(row).join('') || `<div class="side-empty">${esc(empty)}</div>`}</div></section>`;
-  side.innerHTML = `<div class="side-tools"><button class="btn btn-primary" type="button" data-act="newWorkflow">${esc(tr('newWorkflow'))}</button>
-      <p class="m0 small muted">${esc(tr('wfSideHelp'))}</p></div>
+  const row = (it) => `<button class="row-btn${ui.wf?.id === it.id ? ' on' : ''}" type="button" title="${esc(it.source === 'user' ? '~/.claude' : it.ownerLabel)}" data-wfopen="${it.id}"><span class="nm mono">${esc(it.name)}</span>${liveDot(it.id)}
+      <span class="strip" aria-hidden="true">${flatSteps(wfInfo.get(it.id)?.steps).map((x) => shape(x.type)).join('')}</span></button>`;
+  side.innerHTML = `<div class="side-tools"><div class="search-row"><button class="btn btn-primary grow" type="button" data-act="newWorkflow">+ ${esc(tr('newWorkflow'))}</button><span class="mark" data-tip="${esc(tr('wfSideHelp'))}">${INFO_ICON}</span></div></div>
     <nav class="side-list" aria-label="${esc(tr('vWorkflows'))}">
-      ${group(tr('wfGroupMade'), inv.items.filter((i) => i.workflow), tr('noWorkflows'))}
-      ${group(tr('wfGroupHand'), inv.items.filter((i) => i.handWorkflow && !isOff(i)), tr('noHandWorkflows'))}
+      ${wfLists().map(([label, list, empty]) => `<section class="grp-wrap"><div class="grp" role="heading" aria-level="2">${esc(tr(label))}<span class="grow"></span><span class="n">${fmtN(list.length)}</span></div>
+        <div class="grp-body">${list.map(row).join('') || `<div class="side-empty">${esc(tr(empty))}</div>`}</div></section>`).join('')}
     </nav>`;
+}
+
+// Steps and numbers of every workflow, for the overview and the shapes in the list.
+// ponytail: two requests per workflow; one list endpoint if there are ever many.
+async function loadWfInfo() {
+  const ids = inv ? wfLists().flatMap(([, list]) => list.map((i) => i.id)) : [];
+  await Promise.all(ids.map(async (id) => {
+    const [w, m] = await Promise.all([api(`/api/workflows/${encodeURIComponent(id)}`), api(`/api/workflows/${encodeURIComponent(id)}/measure?range=${ui.range}`)]);
+    if (w.ok) wfInfo.set(id, { steps: w.data.workflow.steps, measure: m.ok ? m.data : null });
+  }));
+  if (ui.view !== 'workflows') return;
+  renderWfSide();
+  if (!ui.wf) renderWfEditor();
+}
+
+// Results of the runs as one bar; written-by-hand ones: how many reached a step
+const RES_KEYS = ['PASS', 'FAIL', 'BLOCKED', 'STOPPED'];
+function resBar(m) {
+  const s = m?.stats;
+  if (!s?.runs) return '';
+  if (m.hand) return `<span class="res" data-tip="${esc(`${tr('mReached')}: ${fmtN(s.reached)} / ${fmtN(s.runs)}`)}"><i class="r-PASS" style="width:${(s.reached / s.runs) * 100}%"></i></span>`;
+  const tip = RES_KEYS.map((k) => `${tr(`res_${k}`)} ${fmtN(s.results[k])}`).join(' · ');
+  return `<span class="res" data-tip="${esc(tip)}" aria-label="${esc(tip)}">${RES_KEYS.filter((k) => s.results[k]).map((k) => `<i class="r-${k}" style="width:${(s.results[k] / s.runs) * 100}%"></i>`).join('')}</span>`;
+}
+
+// Nothing open: every workflow on a line, its steps as shapes, how its runs ended, and how many
+function wfOverviewHtml() {
+  const legend = ['skill', 'agent', 'gate', 'loop'].map((t) => `<span>${shape(t)}${esc(tr(`sh_${t}`))}</span>`).join('')
+    + ['PASS', 'FAIL', 'BLOCKED'].map((k) => `<span><i class="r-${k}"></i>${esc(tr(`res_${k}`))}</span>`).join('');
+  const row = (it) => {
+    const info = wfInfo.get(it.id);
+    const n = info?.measure?.stats?.runs || 0;
+    return `<button class="wrow" type="button" data-wfopen="${it.id}"><span class="nm">${esc(it.name)}${liveDot(it.id)}</span>
+      <span class="pipe-mini">${flatSteps(info?.steps).map((x, i) => `${i ? '<b></b>' : ''}${shape(x.type, x.label)}`).join('')}</span>
+      ${n ? resBar(info.measure) : `<span class="small muted">${esc(tr('noRunsShort'))}</span>`}
+      <span class="lane-n"><strong>${fmtN(n)}</strong><small>${esc(tr('runsWord'))}</small></span></button>`;
+  };
+  return `<div class="flows-map">
+    <div class="map-head"><h1>${esc(tr('vWorkflows'))}</h1><span class="mark" data-tip="${esc(tr('wfHelp'))}">${INFO_ICON}</span><span class="grow"></span><div class="legend">${legend}</div></div>
+    ${wfLists().map(([label, list, empty]) => `<section class="lanes-sec"><h2>${esc(tr(label))}</h2>${list.length ? `<div class="lanes">${list.map(row).join('')}</div>` : `<p class="m0 small muted">${esc(tr(empty))}</p>`}</section>`).join('')}
+  </div>`;
 }
 
 function checkHtml(c, path, field) {
@@ -688,17 +737,14 @@ function stepHtml(st, path, inLoop) {
 function renderWfEditor() {
   const box = $('#detail');
   if (!inv) { box.innerHTML = ''; return; }
-  if (!ui.wf) { box.innerHTML = `<div class="empty-d">${esc(tr('wfEmpty'))}</div>`; return; }
+  if (!ui.wf) { box.innerHTML = wfOverviewHtml(); return; }
   const w = ui.wf.draft;
   const existing = !!ui.wf.id;
-  if (ui.wf.hand) return renderHandWf(box, w);
+  if (ui.wf.hand || (existing && ui.wfTab === 'view')) return renderWfPage(box, w);
   const locs = ['user', ...inv.projects.map((p) => p.path)];
-  box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line"><h1>${esc(existing ? w.name : tr('newWorkflow'))}</h1><span class="tag">${esc(tr('vWorkflows'))}</span></div>
-      <p>${esc(tr('wfHelp'))}</p></div></div>
-    ${existing ? `<nav class="tabs" aria-label="${esc(tr('tabs'))}">${['runs', 'measure', 'edit'].map((t) => `<button type="button" class="${ui.wfTab === t ? 'on' : ''}" data-wftab="${t}" aria-pressed="${ui.wfTab === t}">${esc(tr(`wt_${t}`))}</button>`).join('')}</nav>` : ''}
-    ${existing && ui.wfTab === 'runs' ? `<div id="wfRuns">${runsHtml()}</div>` : ''}
-    ${existing && ui.wfTab === 'measure' ? `<div id="wfMeasure" class="tab-body">${measureHtml(ui.wf.measure)}</div>` : ''}
-    ${existing && ui.wfTab !== 'edit' ? '' : `<div class="wf-form">
+  box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line">${existing ? `<button class="btn btn-sm" type="button" data-act="wfView">← ${esc(tr('wfBack'))}</button>` : `<button class="btn btn-sm" type="button" data-act="wfAll">← ${esc(tr('flowsAll'))}</button>`}
+      <h1>${esc(existing ? w.name : tr('newWorkflow'))}</h1><span class="mark" data-tip="${esc(tr('wfHelp'))}">${INFO_ICON}</span></div></div></div>
+    <div class="wf-form">
       <label class="field">${esc(tr('wfName'))}<input data-wf="name" class="mono" value="${esc(w.name)}" placeholder="my-workflow"${existing ? ' disabled' : ''}></label>
       <div class="field">${esc(tr('wfWhere'))}${pickOne('wf:location', opts(locs, locationLabel), ui.wf.location, 'data-wf="location"', tr('wfWhere'), existing)}</div>
       <label class="field wide">${esc(tr('wfDesc'))}<textarea data-wf="description" placeholder="${esc(tr('wfDescPh'))}">${esc(w.description)}</textarea></label>
@@ -709,67 +755,95 @@ function renderWfEditor() {
     </section>
     <div id="wfErrors"></div>
     <div><button class="btn btn-primary" type="button" data-act="saveWorkflow" id="wfSave">${esc(tr('save'))}</button></div>
-    <div class="file"><div class="file-head"><span class="mono" id="wfFile">SKILL.md</span><span class="grow"></span><span>${esc(tr('wfPreviewNote'))}</span></div><pre id="wfPreview">${esc(ui.wf.preview?.text || '')}</pre></div>`}`;
+    ${fold('wfPreview', tr('wfPreviewNote'), `<div class="file"><div class="file-head"><span class="mono" id="wfFile">SKILL.md</span></div><pre id="wfPreview">${esc(ui.wf.preview?.text || '')}</pre></div>`)}`;
   showPreview();
 }
 
-// A workflow written by hand: its runs and how often each step is called; it is not edited here
-function renderHandWf(box, w) {
-  const tab = ui.wfTab === 'runs' ? 'runs' : 'measure';
-  box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line"><h1>${esc(w.name)}</h1><span class="tag">${esc(tr('handTag'))}</span></div>
-      <p>${esc(tr('handHelp'))}${w.pick ? ` ${esc(tr('handPick'))}` : ''}</p></div>
-      <div class="d-act"><button class="btn btn-sm" type="button" data-goto="${esc(ui.wf.id)}">${esc(tr('openBody'))}</button>
-      <button class="btn btn-sm" type="button" data-act="handToWorkflow">${esc(tr('makeWorkflow'))}</button></div></div>
-    <nav class="tabs" aria-label="${esc(tr('tabs'))}">${['runs', 'measure'].map((t) => `<button type="button" class="${tab === t ? 'on' : ''}" data-wftab="${t}" aria-pressed="${tab === t}">${esc(tr(`wt_${t}`))}</button>`).join('')}</nav>
-    ${tab === 'runs' ? `<div id="wfRuns">${runsHtml()}</div>` : `<div id="wfMeasure" class="tab-body">${measureHtml(ui.wf.measure)}</div>`}`;
+// A saved workflow, or one written by hand, on one page: its steps (with where runs got stuck),
+// its numbers and its recent runs. Made here: an Edit button; written by hand: read-only.
+function renderWfPage(box, w) {
+  const hand = ui.wf.hand;
+  box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line">
+      <button class="btn btn-sm" type="button" data-act="wfAll">← ${esc(tr('flowsAll'))}</button>
+      <h1 class="mono">/${esc(w.name)}</h1><span class="tag">${esc(tr(hand ? 'wfGroupHand' : 'wfGroupMade'))}</span>
+      <span class="mark" data-tip="${esc(`${tr(hand ? 'handHelp' : 'wfRunHelp')}${hand && w.pick ? `\n${tr('handPick')}` : ''}`)}">${INFO_ICON}</span></div></div>
+      <div class="d-act">${hand
+        ? `<button class="btn btn-sm" type="button" data-goto="${esc(ui.wf.id)}">${esc(tr('openBody'))}</button><button class="btn btn-sm" type="button" data-act="handToWorkflow">${esc(tr('makeWorkflow'))}</button>`
+        : `<button class="btn" type="button" data-act="wfEdit">${esc(tr('wt_edit'))}</button>`}</div></div>
+    <div id="wfMeasure">${measureHtml(ui.wf.measure)}</div>
+    <section class="runs2"><h3>${esc(tr('wfRecent'))}</h3><div id="wfRuns">${runsHtml()}</div></section>`;
 }
 
 // ---------- measuring a workflow ----------
 const fmtDur = (ms) => (ms == null ? '\u2014' : ms < 3_600_000 ? tr('minutes', { n: Math.max(1, Math.round(ms / 60_000)) }) : tr('hours', { n: Math.floor(ms / 3_600_000), m: Math.round((ms % 3_600_000) / 60_000) }));
 const RESULT_KEYS = ['PASS', 'FAIL', 'BLOCKED', 'STOPPED', 'stale', 'active'];
+// A step as a node; a repeat is a box around its steps. badge(path) adds a corner number.
+function pipeHtml(steps, badge, prefix = '') {
+  return steps.map((st, i) => {
+    const path = `${prefix}${i + 1}`;
+    const wire = i ? '<span class="wire"></span>' : '';
+    if (st.type === 'loop') return `${wire}<span class="loopbox"><span class="lbl">↻ ${esc(tr('loopUpTo', { n: st.max }))}</span>${pipeHtml(st.steps, badge, `${path}.`)}</span>`;
+    const id = (st.type === 'skill' || st.type === 'agent') && inv.items.find((x) => x.kind === st.type && (x.invoke || x.name) === st.ref)?.id;
+    // A check shows what it asks or runs; who checks is in the tooltip
+    const what = st.type === 'gate' ? st.check?.ask || st.check?.run || st.check?.ref || tr('sh_gate') : st.ref;
+    const inner = `${shape(st.type)}<span class="node-l">${esc(what)}</span>${badge(path, st)}`;
+    return `${wire}${id ? `<button class="node ${st.type}" type="button" title="${esc(stepLabel(st))}" data-goto="${id}">${inner}</button>` : `<span class="node ${st.type}" title="${esc(stepLabel(st))}">${inner}</span>`}`;
+  }).join('');
+}
+const bigN = (v, label, tip) => `<div class="big-n"${tip ? ` data-tip="${esc(tip)}"` : ''}><strong>${esc(v)}</strong><span>${esc(label)}</span></div>`;
+
 function measureHtml(m) {
   if (!m) return `<div class="empty-d">${esc(tr('loading'))}</div>`;
   if (m.hand) return handMeasureHtml(m);
   const s = m.stats;
   const r = s.results;
   const ended = r.PASS + r.FAIL + r.BLOCKED + r.STOPPED;
-  const kpi = (l, v, sub) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div><div class="s">${esc(sub)}</div></div>`;
-  const bar = s.runs ? `<div class="mbar" role="img" aria-label="${esc(RESULT_KEYS.map((k) => `${tr(`res_${k}`)} ${r[k]}`).join(', '))}">${RESULT_KEYS.filter((k) => r[k]).map((k) => `<i class="r-${k}" style="width:${(r[k] / s.runs) * 100}%"></i>`).join('')}</div>
-    <div class="legend">${RESULT_KEYS.filter((k) => r[k]).map((k) => `<span><i class="r-${k}"></i>${esc(tr(`res_${k}`))} ${r[k]}</span>`).join('')}</div>` : `<p class="m0 small muted">${esc(tr('mNoRuns', { name: ui.wf?.draft.name || '' }))}</p>`;
-  const trouble = s.trouble.length ? `<ol class="run-steps">${s.trouble.map((t) => `<li><span class="pn">${esc(t.path)}</span><span class="lb">${esc(stepLabel(t))}</span><span class="small muted">${[t.fail ? `FAIL ${t.fail}` : '', t.blocked ? `BLOCKED ${t.blocked}` : ''].filter(Boolean).join(' \u00b7 ')}</span></li>`).join('')}</ol>` : `<p class="m0 small muted">${esc(tr('mNoTrouble'))}</p>`;
+  // Where runs stopped: FAIL (red) or BLOCKED (yellow) count in the node's corner
+  const trouble = new Map(s.trouble.map((t) => [t.path, t]));
+  const badge = (path) => {
+    const t = trouble.get(path);
+    if (!t) return '';
+    const tip = [t.fail ? `FAIL ${t.fail}` : '', t.blocked ? `BLOCKED ${t.blocked}` : ''].filter(Boolean).join(' · ');
+    return `<span class="hot${t.fail ? '' : ' warn'}" data-tip="${esc(`${tr('mTrouble')}: ${tip}`)}">${fmtN((t.fail || 0) + (t.blocked || 0))}</span>`;
+  };
   const c = m.compare;
   const per = (n) => (Math.round(n * 10) / 10).toLocaleString(lang);
   const cell = (side, key) => `<strong>${fmtN(side[key])}</strong> <span class="muted small">${esc(tr('perWeek', { n: per(side[`${key}PerWeek`]) }))}</span>`;
   const change = c && c.before.handPerWeek > 0 ? Math.round((1 - c.after.handPerWeek / c.before.handPerWeek) * 100) : null;
   const compare = !m.chainable ? `<p class="m0 small muted">${esc(tr('mNotChainable'))}</p>`
     : !c ? `<p class="m0 small muted">${esc(tr('mNoCreated'))}</p>`
-    : `<div class="tbl-wrap"><table class="tbl mtbl"><thead><tr><th></th><th>${esc(tr('mBefore'))}<div class="small muted">${esc(tr('mWindow', { from: fmtDay(c.before.from), to: fmtDay(c.before.to), n: c.before.days }))}</div></th><th>${esc(tr('mAfter'))}<div class="small muted">${esc(tr('mWindow', { from: fmtDay(c.after.from), to: fmtDay(c.after.to), n: c.after.days }))}</div></th></tr></thead>
+    : `<p class="m0 small muted">${esc(tr('mCompareHelp', { date: m.created ? fmtDay(m.created) : '—' }))}</p>
+      <div class="tbl-wrap"><table class="tbl mtbl"><thead><tr><th></th><th>${esc(tr('mBefore'))}<div class="small muted">${esc(tr('mWindow', { from: fmtDay(c.before.from), to: fmtDay(c.before.to), n: c.before.days }))}</div></th><th>${esc(tr('mAfter'))}<div class="small muted">${esc(tr('mWindow', { from: fmtDay(c.after.from), to: fmtDay(c.after.to), n: c.after.days }))}</div></th></tr></thead>
       <tbody><tr><td>${esc(tr('mHand'))}</td><td>${cell(c.before, 'hand')}</td><td>${cell(c.after, 'hand')}</td></tr>
       <tr><td>${esc(tr('mRan'))}</td><td>${cell(c.before, 'ran')}</td><td>${cell(c.after, 'ran')}</td></tr></tbody></table></div>
       ${change != null ? `<p class="m0">${esc(tr(change >= 0 ? 'mDown' : 'mUp', { n: Math.abs(change) }))}</p>` : ''}`;
-  return `<div class="kpis">
-      ${kpi(tr('mRuns', { range: tr(`r_${m.range}`) }), fmtN(s.runs), s.runs && s.runs < 5 ? tr('mFew') : '')}
-      ${kpi(tr('mPassRate'), ended ? `${Math.round((r.PASS / ended) * 100)}%` : '\u2014', tr('mEnded', { n: ended }))}
-      ${kpi(tr('mMedian'), fmtDur(s.medianMs), tr('mMedianSub'))}
-      ${kpi(tr('mRounds'), s.avgRounds == null ? '\u2014' : per(s.avgRounds), tr('mRoundsSub'))}
-    </div>
-    <section class="panel"><h3>${esc(tr('mResults'))}</h3>${bar}</section>
-    <section class="panel"><h3>${esc(tr('mTrouble'))}</h3>${trouble}</section>
-    <section class="panel"><h3>${esc(tr('mCompare'))}</h3><p class="m0 small muted">${esc(tr('mCompareHelp', { date: m.created ? fmtDay(m.created) : '\u2014' }))}</p>${compare}</section>`;
+  const legend = RES_KEYS.filter((k) => r[k]).map((k) => `<span><i class="r-${k}"></i>${esc(tr(`res_${k}`))} ${fmtN(r[k])}</span>`).join('');
+  return `<div class="pipe">${pipeHtml(ui.wf.draft.steps, badge)}</div>
+    ${s.runs ? `<section class="usage-row">
+      ${bigN(fmtN(s.runs), tr('runsWord'), `${tr(`r_${m.range}`)}${s.runs < 5 ? `\n${tr('mFew')}` : ''}`)}
+      ${bigN(ended ? `${Math.round((r.PASS / ended) * 100)}%` : '—', tr('mPassRate'), tr('mEnded', { n: ended }))}
+      ${bigN(fmtDur(s.medianMs), tr('mTook'), `${tr('mMedianSub')}${s.avgRounds == null ? '' : `\n${tr('mRounds')}: ${per(s.avgRounds)}`}`)}
+      <div class="how">${resBar(m)}<div class="legend">${legend}</div></div>
+    </section>` : `<p class="m0 small muted">${esc(tr('mNoRuns', { name: ui.wf?.draft.name || '' }))}</p>`}
+    ${fold('compare', tr('mCompare'), compare)}`;
 }
 
+// Written by hand: the skills and agents its text calls, with how many runs called each
 function handMeasureHtml(m) {
   const s = m.stats;
-  const kpi = (l, v, sub) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div><div class="s">${esc(sub)}</div></div>`;
-  const steps = `<ol class="run-steps">${m.steps.map((x, i) => `<li class="${x.called ? 'rst-done' : 'rst-todo'}"><span class="pn">${i + 1}</span><span class="lb">${esc(x.ref)}</span><span class="small muted">${esc(x.type === 'agent' ? tr('st_agent') : '')}</span>
-      <span class="small${x.called ? '' : ' muted'}">${esc(x.called ? tr('calledOf', { n: fmtN(x.called), m: fmtN(s.runs) }) : tr('mentionOnly'))}</span></li>`).join('')}</ol>`;
-  return `<div class="kpis">
-      ${kpi(tr('mRuns', { range: tr(`r_${m.range}`) }), fmtN(s.runs), s.runs && s.runs < 5 ? tr('mFew') : '')}
-      ${kpi(tr('mMedian'), fmtDur(s.medianMs), tr('mHandMedianSub'))}
-      ${kpi(tr('mReached'), s.runs ? `${fmtN(s.reached)} / ${fmtN(s.runs)} (${Math.round((s.reached / s.runs) * 100)}%)` : '—', tr('mReachedSub'))}
-    </div>
-    ${s.runs ? '' : `<p class="m0 small muted">${esc(tr('mNoRuns', { name: ui.wf?.draft.name || '' }))}</p>`}
-    <section class="panel"><h3>${esc(tr('mCalled'))}</h3><p class="m0 small muted">${esc(tr('mCalledHelp'))}</p>${steps}</section>`;
+  const badge = (path) => {
+    const x = m.steps[Number(path) - 1];
+    if (!x) return '';
+    return x.called ? `<span class="hot calls" data-tip="${esc(tr('calledOf', { n: fmtN(x.called), m: fmtN(s.runs) }))}">${fmtN(x.called)}/${fmtN(s.runs)}</span>` : '';
+  };
+  const steps = m.steps.map((x) => ({ type: x.type, ref: x.ref }));
+  const mention = m.steps.some((x) => !x.called) ? `<p class="m0 small muted">${m.steps.filter((x) => !x.called).map((x) => `${esc(x.ref)}: ${esc(tr('mentionOnly'))}`).join(' · ')}</p>` : '';
+  return `<div class="pipe hand">${pipeHtml(steps, badge)}</div>${mention}
+    ${s.runs ? `<section class="usage-row">
+      ${bigN(fmtN(s.runs), tr('runsWord'), `${tr(`r_${m.range}`)}${s.runs < 5 ? `\n${tr('mFew')}` : ''}`)}
+      ${bigN(`${Math.round((s.reached / s.runs) * 100)}%`, tr('mReached'), `${fmtN(s.reached)} / ${fmtN(s.runs)}\n${tr('mReachedSub')}`)}
+      ${bigN(fmtDur(s.medianMs), tr('mTook'), tr('mHandMedianSub'))}
+    </section>` : `<p class="m0 small muted">${esc(tr('mNoRuns', { name: ui.wf?.draft.name || '' }))}</p>`}`;
 }
 
 async function loadMeasure() {
@@ -867,15 +941,20 @@ function stepLabel(s) {
   const what = c.by === 'script' ? c.run : c.by === 'human' ? c.ask : c.ref;
   return `${tr(s.type === 'loop' ? 'st_loop' : 'st_gate')} · ${tr(`by_${c.by}`)}${what ? `: ${what}` : ''}`;
 }
+// Each run on one line: a dot per step, coloured by how far it got; details in the tooltips
+const RUN_DOT = { running: 'var(--accent)', waiting: 'var(--warn)', done: 'var(--ok)', stale: 'var(--muted)' };
 function runsHtml() {
   const mine = runs.filter((r) => r.workflowId === ui.wf?.id);
   if (!mine.length) return `<p class="m0 small muted">${esc(tr('noRuns', { name: ui.wf?.draft.name || '' }))}</p>`;
-  return `<div class="runs">${mine.map((r) => `<div class="run-card st-${r.state}">
-      <div class="run-head"><span class="badge rs-${r.state}">${esc(tr(`rs_${r.state}`))}${r.result ? ` · ${esc(r.result)}` : ''}</span>
-        <span class="mono">${esc([r.cwd, r.branch].filter(Boolean).join(' · ') || r.sid.slice(0, 8))}</span>
-        <span class="small muted">${esc(r.who === 'auto' ? tr('who_auto') : tr('who_human'))} · ${esc(tr('startedAgo', { t: fmtAgo(r.start) }))}${r.state === 'stale' ? ` · ${esc(tr('quietFor', { t: fmtAgo(r.last) }))}` : ''}</span></div>
-      ${runStepsHtml(r)}
-    </div>`).join('')}</div>`;
+  return mine.map((r) => {
+    const state = `${tr(`rs_${r.state}`)}${r.result ? ` · ${r.result}` : ''}`;
+    const where = [r.cwd, r.branch].filter(Boolean).join(' · ') || r.sid.slice(0, 8);
+    const when = `${r.who === 'auto' ? tr('who_auto') : tr('who_human')} · ${tr('startedAgo', { t: fmtAgo(r.start) })}${r.state === 'stale' ? ` · ${tr('quietFor', { t: fmtAgo(r.last) })}` : ''}`;
+    const dots = r.steps.map((x, i) => `${i ? `<b class="${x.status === 'todo' ? '' : 'on'}"></b>` : ''}<i class="sd ${x.type} s-${x.status}" title="${esc(`${x.path} ${stepLabel(x)}${x.round ? ` · ${tr('roundOf', { r: x.round })}` : ''} · ${tr(`ss_${x.status}`)}`)}"></i>`).join('');
+    return `<div class="run2"><span class="st" style="background:${RUN_DOT[r.state] || 'var(--muted)'}" data-tip="${esc(state)}" aria-label="${esc(state)}"></span>
+      <span class="dots" role="img" aria-label="${esc(r.steps.map((x) => `${x.path} ${tr(`ss_${x.status}`)}`).join(', '))}">${dots}</span>
+      <span class="when" data-tip="${esc(`${where}\n${when}`)}">${esc(Date.now() - Date.parse(r.start) < 86_400_000 ? fmtAgo(r.start) : fmtDay(r.start))}</span></div>`;
+  }).join('');
 }
 const runStepsHtml = (r) => `<ol class="run-steps">${r.steps.map((s) => `<li class="rst-${s.status}" style="padding-left:${(s.path.split('.').length - 1) * 20}px"><span class="ic" aria-hidden="true">${STEP_ICON[s.status]}</span><span class="pn">${esc(s.path)}</span><span class="lb">${esc(stepLabel(s))}</span>${s.round ? `<span class="small muted">${esc(tr('roundOf', { r: s.round }))}</span>` : ''}<span class="sr">${esc(tr(`ss_${s.status}`))}</span></li>`).join('')}</ol>`;
 let runsTimer = 0;
@@ -1220,14 +1299,15 @@ document.addEventListener('click', async (e) => {
     renderRanges();
     await loadUsage();
     if (ui.view === 'flows') return loadFlows();
-    if (ui.view === 'workflows' && ui.wf?.id && ui.wfTab === 'measure') return loadMeasure();
+    if (ui.view === 'workflows' && ui.wf?.id) return loadMeasure();
+    if (ui.view === 'workflows') return loadWfInfo();
     return;
   }
   if (d.view) {
     ui.view = d.view;
     ui.peek = null;
     renderPeek();
-    if (ui.view === 'workflows') loadRuns();
+    if (ui.view === 'workflows') { loadRuns(); loadWfInfo(); }
     if (ui.view === 'live') loadLive();
     renderViews(); renderSide(); renderDetail();
     return ui.view === 'flows' ? loadFlows() : undefined;
@@ -1235,13 +1315,6 @@ document.addEventListener('click', async (e) => {
   if (d.flow) { ui.flow = d.flow; renderSide(); return renderDetail(); }
   if (d.goto) return openPeek(d.goto);
   if (d.wfopen) return openWorkflow(d.wfopen);
-  if (d.wftab) {
-    ui.wfTab = d.wftab;
-    renderWfEditor();
-    if (d.wftab === 'measure') return loadMeasure();
-    if (d.wftab === 'edit') return previewSoon(0);
-    return;
-  }
   if (d.add !== undefined && ui.wf) {
     const list = d.add ? stepAt(d.add).list[stepAt(d.add).i].steps : ui.wf.draft.steps;
     list.push(newStep('skill'));
@@ -1305,6 +1378,9 @@ document.addEventListener('click', async (e) => {
     }
     case 'showMap': ui.sel = ''; renderSide(); return renderDetail();
     case 'flowsAll': ui.flow = ''; renderSide(); return renderDetail();
+    case 'wfAll': ui.wf = null; renderSide(); renderDetail(); return loadWfInfo();
+    case 'wfEdit': ui.wfTab = 'edit'; renderWfEditor(); return previewSoon(0);
+    case 'wfView': ui.wfTab = 'view'; renderWfEditor(); return loadMeasure();
     case 'disable': return openDisable();
     case 'doDisable': return doDisable();
     case 'doToggle': return doToggle();

@@ -97,12 +97,12 @@ Saving writes `SKILL.md` to `~/.claude/skills/<name>/` or to `.claude/skills/<na
 
 ### Measure
 
-A saved workflow opens on three tabs: **Runs**, **Measure** and **Edit** (Runs when it has any, otherwise Edit). **Measure** shows, for the period chosen at the top:
+With nothing open, **Workflows** lists every workflow on a line: its steps as shapes (a dot for a skill, a square for an agent, a diamond for a check, a ring for a repeat), a bar of how its runs ended, and how many there were. A saved workflow opens on one page: its steps as a pipeline (a repeat is a box around its steps), the numbers below, and its recent runs. **Edit** opens the editor. The page shows, for the period chosen at the top:
 
 - how many runs there were, and how they ended (PASS, FAIL, BLOCKED, stopped, no answer, still running);
 - the PASS rate of finished runs, the median time from start to the last progress line, and the average round a repeat step reached;
-- the steps where runs most often end in FAIL or BLOCKED;
-- before and after it was made: sessions where you still called its skills one after another by hand (a prompt before each step), next to runs of the workflow, per week, over a window of the period's length on each side of the day it was first saved.
+- the steps where runs end in FAIL or BLOCKED, as a number in the corner of the step (red for FAIL, yellow for BLOCKED);
+- folded, before and after it was made: sessions where you still called its skills one after another by hand (a prompt before each step), next to runs of the workflow, per week, over a window of the period's length on each side of the day it was first saved.
 
 The day a workflow was first saved is kept in its `SKILL.md` (and stays the same when you save it again). For one saved before this was kept, the file's creation time is used. Tokens and cost per run are not measured.
 
@@ -115,7 +115,7 @@ Run a workflow in Claude Code as usual (`/<name>`, in the terminal, the desktop 
 
 A progress line counts only on a line of its own, so mentioning one in a sentence does nothing. Claude does not always write a progress line when it goes straight from one tool call to the next, so a step before the current one counts as passed through, and a run that ended in PASS went through every step.
 
-Each call of a workflow is one run, so several sessions running the same workflow show up as separate runs. A run card shows the folder and git branch it runs in, whether you or `claude -p` started it, how long ago, and every step: not yet, in progress, passed through, or its verdict (PASS, FAIL, BLOCKED), with the round of a repeat. A run is:
+Each call of a workflow is one run, so several sessions running the same workflow show up as separate runs. Each run is a line of dots, one per step: empty for not yet, blinking for in progress, green for passed through or PASS, red for FAIL, yellow for BLOCKED. Hover over a dot for the step and the round of a repeat, and over the time for the folder, git branch and whether you or `claude -p` started it. A run is:
 
 | State | When |
 | --- | --- |
@@ -132,12 +132,12 @@ A skill you wrote whose `SKILL.md` calls two or more other skills or agents is l
 
 A skill that has run 10 times or more, but in fewer than 5% of those runs called any of the skills or agents its text names, only mentions them ("not for this, see …", a script in another skill's folder) and is not listed as a workflow.
 
-These are not edited here, and they write no progress lines, so they have **Runs** and **Measure** only:
+These are not edited here, and they write no progress lines, so their page has runs and numbers only:
 
 - A run is a call of the skill and the skills and agents called after it with no prompt typed in between. It ends when you type a prompt that calls a skill, or after 15 minutes with nothing written. A skill it calls that is a workflow itself does not end it.
 - Steps are the skills and agents its text calls, in the order its runs called them; ones never called keep the order of the text and are marked **mentioned only**.
 - A skill often follows another by reading its `SKILL.md` (the Read tool, or `cat`, `sed`, `head`, `tail`) instead of calling it. Inside a call, before you type again, that counts as calling it. It is kept in the order of calls only, so the usage numbers in the list stay the same. A read after you type is taken as editing or reviewing that skill and left out.
-- **Measure** shows the number of runs, how many of them called at least one step (a skill that only mentions its steps in passing shows a low share), the median time from the start to the last call, and how many runs called each step. There are no verdicts and no before and after.
+- The page shows how many runs called each step (in the corner of the step), the number of runs, how many of them called at least one step (a skill that only mentions its steps in passing shows a low share), and the median time from the start to the last call. There are no verdicts and no before and after.
 - A skill whose calls are all in a table is marked as picking one of them.
 - **Make a workflow of this order** opens the editor with the steps its runs called, to save as a new skill; the skill you wrote stays as it is.
 

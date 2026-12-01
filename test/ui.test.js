@@ -53,7 +53,7 @@ test('every view renders, and text from files is escaped', async () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'web', 'i18n.js'), 'utf8'), ctx);
   const app = fs.readFileSync(path.join(ROOT, 'web', 'app.js'), 'utf8')
     // let the test call into the app
-    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, openWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, onPick, pickOne, loadMeasure, measureHtml, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; }, setFlows(v) { flows = v; } };';
+    + '\nwindow.__t = { ui, render, loadWfInfo, renderWfEditor, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, openWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, onPick, pickOne, loadMeasure, measureHtml, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; }, setFlows(v) { flows = v; } };';
   vm.runInContext(app, ctx);
   const t = ctx.window.__t;
   await t.loadInventory();
@@ -173,28 +173,41 @@ test('every view renders, and text from files is escaped', async () => {
   // Its runs panel: none yet, and it says how to start one
   await t.loadRuns();
   assert.match(t.runsHtml(), /notes-flow/);
-  // Its measure tab: no runs yet, and a before/after once it has 2 skill steps
-  t.ui.wfTab = 'measure';
+  // Its page: the steps as a pipeline (the repeat as a box), no runs yet, a before/after once it has 2 skill steps
+  t.ui.wfTab = 'view';
   t.renderDetail();
   await t.loadMeasure();
   assert.equal(t.ui.wf.measure.stats.runs, 0);
   assert.equal(t.ui.wf.measure.chainable, true);
-  assert.match(els.get('detail').innerHTML, /data-wftab="measure"/);
-  assert.match(t.measureHtml(t.ui.wf.measure), /notes-flow/);
+  assert.match(els.get('detail').innerHTML, /data-act="wfEdit"/);
+  const page = t.measureHtml(t.ui.wf.measure);
+  assert.match(page, /notes-flow/);
+  assert.match(page, /class="loopbox"/);
+  assert.match(page, /data-goto="[0-9a-f]{12}"><span class="sh skill"><\/span><span class="node-l">release-notes/);
+  // Where runs stopped is a number on the node
+  const stuck = t.measureHtml({ ...t.ui.wf.measure, stats: { ...t.ui.wf.measure.stats, runs: 3, results: { PASS: 1, FAIL: 2, BLOCKED: 0, STOPPED: 0, stale: 0, active: 0 }, trouble: [{ path: '2.1', type: 'skill', ref: 'create-pr', fail: 2, blocked: 0 }] } });
+  assert.match(stuck, /<span class="hot" data-tip="[^"]*FAIL 2">2<\/span>/);
+  assert.match(stuck, /<strong>33%<\/strong><span>PASS rate/);
+  // Nothing open: the overview lists it with its step shapes
+  t.ui.wf = null;
+  await t.loadWfInfo();
+  t.renderWfEditor();
+  assert.match(els.get('detail').innerHTML, /<button class="wrow" type="button" data-wfopen="[0-9a-f]{12}"><span class="nm">notes-flow/);
+  assert.match(els.get('side').innerHTML, /class="sh loop"/);
   // Written by hand: listed in its own group, opened read-only with runs and measure only
   t.renderSide();
-  assert.match(els.get('side').innerHTML, /Written by hand[\s\S]*data-wfopen="[0-9a-f]{12}"><span class="nm">ship/);
+  assert.match(els.get('side').innerHTML, /Written by hand[\s\S]*data-wfopen="[0-9a-f]{12}"><span class="nm mono">ship/);
   const ship = t.inv.items.find((i) => i.name === 'ship');
   await t.openWorkflow(ship.id);
   assert.equal(t.ui.wf.hand, true);
   await t.loadMeasure();
   const d = els.get('detail').innerHTML;
-  assert.match(d, /data-wftab="measure"/);
-  assert.ok(!/data-wftab="edit"/.test(d), 'no edit tab');
+  assert.ok(!/data-act="wfEdit"/.test(d), 'no edit button');
   assert.match(d, /data-act="handToWorkflow"/);
-  assert.match(els.get('wfMeasure').innerHTML, /release-notes[\s\S]*mentioned only/);
-  assert.match(els.get('wfMeasure').innerHTML, /Runs that reached a step/);
-  assert.match(t.measureHtml({ ...t.ui.wf.measure, stats: { ...t.ui.wf.measure.stats, runs: 4, reached: 3 } }), /3 \/ 4 \(75%\)/);
+  assert.match(els.get('wfMeasure').innerHTML, /release-notes: mentioned only/);
+  const reached = t.measureHtml({ ...t.ui.wf.measure, steps: t.ui.wf.measure.steps.map((x, i) => ({ ...x, called: i ? 0 : 3 })), stats: { ...t.ui.wf.measure.stats, runs: 4, reached: 3 } });
+  assert.match(reached, /<strong>75%<\/strong><span>Runs that reached a step/);
+  assert.match(reached, /class="hot calls"[^>]*>3\/4</);
   t.ui.view = 'list';
 
   // Running now: nothing in the fake home, and the view still draws
