@@ -290,6 +290,7 @@ function itemHtml(it, tab, where) {
         <div class="line"><h1>${esc(it.invoke && it.invoke !== it.name ? it.invoke : it.name)}</h1><span class="tag">${esc(tr(`k_${it.kind}`))}</span><span class="tag">${esc(src)}</span>${isOff(it) ? `<span class="tag">${esc(tr('off'))}</span>` : ''}${it.source === 'plugin' && inv.plugins.find((p) => p.key === it.owner)?.blocklisted ? `<span class="tag">${esc(tr('blocklisted'))}</span>` : ''}</div>
         <div class="path">${esc(it.path)}</div>
         ${it.real ? `<div class="path"><span class="badge link">${esc(tr('b_link'))}</span> \u2192 ${esc(it.real)}</div>` : ''}
+        ${it.alsoIn?.length ? `<div class="path"><span class="badge link">${esc(tr('b_link'))}</span> ${esc(tr('alsoIn', { names: it.alsoIn.join(', ') }))}</div>` : ''}
         ${it.description ? `<p>${esc(it.description)}</p>` : ''}
       </div>
       ${where === 'main' ? `<div class="d-act">${actionHtml(it)}</div>` : ''}

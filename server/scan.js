@@ -249,7 +249,31 @@ export function scan({ claudeDir, claudeJson, projects }) {
     delete it.root;
     delete it.fm;
   }
-  return { items, plugins };
+  return { items: dropProjectCopies(items), plugins };
+}
+
+// Two registered projects can hold the same files: one project's .claude/skills (or a skill in it)
+// links to another's. Those are one item, kept where the files are (the copy reached through no
+// link); alsoIn names the other projects. A link from ~/.claude stays as an item of its own: it
+// makes the skill available everywhere.
+function dropProjectCopies(items) {
+  const groups = new Map();
+  for (const it of items) {
+    if (it.source !== 'project' || !['skill', 'agent', 'command'].includes(it.kind)) continue;
+    let real;
+    try { real = fs.realpathSync(it.dir || it.path); } catch { continue; }
+    const key = `${it.kind}\0${real}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(it);
+  }
+  const drop = new Set();
+  for (const same of groups.values()) {
+    if (same.length < 2) continue;
+    const keep = same.find((i) => !i.real) || same[0];
+    keep.alsoIn = same.filter((i) => i !== keep).map((i) => i.ownerLabel);
+    for (const i of same) if (i !== keep) drop.add(i);
+  }
+  return drop.size ? items.filter((i) => !drop.has(i)) : items;
 }
 
 /** The file text of one item for the detail view: at most BODY_BYTES, as plain text. */

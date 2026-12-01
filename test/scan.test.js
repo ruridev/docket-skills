@@ -74,3 +74,21 @@ test('project candidates come from ~/.claude.json and show what they hold', () =
   assert.equal(c.candidates[0].setup.skills, 2);
   assert.deepEqual(c.candidates[0].setup.docs, ['CLAUDE.md', 'AGENTS.md']);
 });
+
+test('a project whose skills folder links to another project\'s: one skill, kept where the files are', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const h2 = makeHome();
+  const blog = path.join(h2.home, 'work', 'blog');
+  fs.mkdirSync(path.join(blog, '.claude'), { recursive: true });
+  fs.symlinkSync(path.join(h2.project, '.claude', 'skills'), path.join(blog, '.claude', 'skills'));
+  fs.symlinkSync(path.join(h2.project, '.claude', 'skills', 'deploy'), path.join(h2.claudeDir, 'skills', 'deploy'));
+  // blog first: which one stays does not depend on the order
+  const r2 = scan({ claudeDir: h2.claudeDir, claudeJson: h2.claudeJson, projects: [{ path: blog }, { path: h2.project }] });
+  const deploys = r2.items.filter((i) => i.kind === 'skill' && i.invoke === 'deploy');
+  assert.deepEqual(deploys.map((i) => i.source).sort(), ['project', 'user'], 'the link from ~/.claude stays: it makes the skill available everywhere');
+  const kept = deploys.find((i) => i.source === 'project');
+  assert.equal(kept.ownerLabel, 'shop');
+  assert.deepEqual(kept.alsoIn, ['blog']);
+  assert.ok(!r2.items.some((i) => i.ownerLabel === 'blog' && i.kind === 'skill'));
+});

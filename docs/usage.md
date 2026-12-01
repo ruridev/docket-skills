@@ -31,6 +31,8 @@ What is read:
 
 A plugin's skills and commands are called as `plugin:name`, and the detail view shows that name.
 
+Two added projects can hold the same files, when one project's `.claude/skills` (or a skill in it) links to another project's. Those are listed once, under the project where the files are, with a note naming the other project. A link from `~/.claude` to a project's skill stays a separate item, since it makes the skill available everywhere.
+
 ## Usage numbers
 
 docket-skills reads your session history in `~/.claude/projects/` and counts:
