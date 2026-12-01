@@ -51,7 +51,7 @@ test('every view renders, and text from files is escaped', async () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'web', 'i18n.js'), 'utf8'), ctx);
   const app = fs.readFileSync(path.join(ROOT, 'web', 'app.js'), 'utf8')
     // let the test call into the app
-    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
+    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
   vm.runInContext(app, ctx);
   const t = ctx.window.__t;
   await t.loadInventory();
@@ -93,6 +93,18 @@ test('every view renders, and text from files is escaped', async () => {
   await t.loadFlows();
   t.renderSide(); t.renderDetail();
   assert.match(els.get('side').innerHTML, /flowsMine|Chained by you/);
+  // A step opens in the side panel; the flows screen stays as it is
+  const notesId = t.inv.items.find((i) => i.name === 'release-notes').id;
+  t.openPeek(notesId);
+  assert.equal(t.ui.view, 'flows');
+  assert.match(els.get('peek').innerHTML, /release-notes/);
+  assert.equal(els.get('peek').hidden, false);
+  t.ui.peek.tab = 'rel';
+  t.openPeek(notesId);
+  assert.match(els.get('peek').innerHTML, /data-where="peek"/);
+  assert.ok(!/data-act="disable"/.test(els.get('peek').innerHTML), 'no switch-off button in the side panel');
+  t.closePeek();
+  assert.equal(els.get('peek').hidden, true);
   t.ui.view = 'list';
 
   // Dialogs

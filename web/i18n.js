@@ -1,6 +1,7 @@
 // Screen text in three languages. {name} style placeholders are filled by tr().
 window.I18N = {
   ko: {
+    openInList: "목록에서 열기",
     "b_desc-similar": "설명 겹침", "d_desc-similar": "description이 {other}와(과) 거의 같습니다 (유사도 {score}). Claude Code가 description을 보고 skill을 고르기 때문에 둘 중 어느 쪽을 쓸지 헷갈릴 수 있습니다.",
     view: "화면", vList: "목록", vFlows: "워크플로 후보", flowsHelp: "{range} 동안 한 세션 안에서 같은 순서로 3번 이상 부른 skill들입니다.", flowsMine: "직접 이어 부른 것", flowsInside: "이미 skill 안에서 이어짐", nSessions: "{n}세션", noFlows: "아직 없습니다.", noFlowsLong: "이 기간에는 같은 순서로 3번 이상 부른 skill이 없습니다. 기간을 늘려 보세요.", flowMineHelp: "{n}개 세션에서 이 순서로 불렀고, 대부분 프롬프트를 입력해 다음 skill을 직접 불렀습니다. 하나의 skill로 묶을 후보입니다.", flowInsideHelp: "{n}개 세션에서 이 순서로 불렸지만, 대부분 프롬프트 입력 없이 앞의 skill이 다음 skill을 불렀습니다. 이미 워크플로로 동작하고 있을 가능성이 큽니다.", alreadyMentioned: "앞 단계 skill의 본문이 이 skill을 언급합니다.", kSessions: "세션", kChained: "직접 이어 부름", kChainedSub: "단계마다 프롬프트 입력", kInside: "skill 안에서", kInsideSub: "프롬프트 입력 없음", kMixed: "섞임", kMixedSub: "일부 단계만 직접", draftNote: "초안 · 저장되지 않음", copyDraft: "초안 복사", draftCopied: "초안을 복사했습니다.",
     b_link: "링크", "b_skill-shared": "링크 공유", contentSame: "내용은 같습니다", contentDiffers: "내용이 다릅니다", "d_skill-shared": "{others}에 있는 것과 같은 폴더({real})를 링크로 가리킵니다. 겹침이 아니라 같은 skill입니다.",
@@ -29,6 +30,7 @@ window.I18N = {
     errGeneric: '처리하지 못했습니다: {message}',
   },
   ja: {
+    openInList: "一覧で開く",
     "b_desc-similar": "説明の重複", "d_desc-similar": "description が {other} とほぼ同じです (類似度 {score})。Claude Code は description を見て skill を選ぶため、どちらを使うか紛らわしくなります。",
     view: "画面", vList: "一覧", vFlows: "ワークフロー候補", flowsHelp: "{range} の間に、1 つのセッションで同じ順番で 3 回以上呼んだ skill です。", flowsMine: "自分でつないだもの", flowsInside: "すでに skill の中でつながっている", nSessions: "{n} セッション", noFlows: "まだありません。", noFlowsLong: "この期間に同じ順番で 3 回以上呼んだ skill はありません。期間を広げてみてください。", flowMineHelp: "{n} 件のセッションでこの順番で呼び、ほとんどはプロンプトを入力して次の skill を自分で呼んでいます。1 つの skill にまとめる候補です。", flowInsideHelp: "{n} 件のセッションでこの順番で呼ばれましたが、ほとんどはプロンプトの入力なしに前の skill が次の skill を呼んでいます。すでにワークフローとして動いている可能性が高いです。", alreadyMentioned: "前のステップの skill の本文がこの skill に触れています。", kSessions: "セッション", kChained: "自分でつないだ", kChainedSub: "ステップごとにプロンプト入力", kInside: "skill の中で", kInsideSub: "プロンプト入力なし", kMixed: "混在", kMixedSub: "一部のステップだけ自分で", draftNote: "下書き · 保存されません", copyDraft: "下書きをコピー", draftCopied: "下書きをコピーしました。",
     b_link: "リンク", "b_skill-shared": "リンクで共有", contentSame: "内容は同じです", contentDiffers: "内容が違います", "d_skill-shared": "{others} にあるものと同じフォルダ ({real}) をリンクで指しています。重複ではなく同じ skill です。",
@@ -57,6 +59,7 @@ window.I18N = {
     errGeneric: '処理できませんでした: {message}',
   },
   en: {
+    openInList: "Open in the list",
     "b_desc-similar": "similar description", "d_desc-similar": "The description is nearly the same as {other}'s (similarity {score}). Claude Code picks a skill by its description, so it can be unclear which one it uses.",
     view: "View", vList: "List", vFlows: "Workflow candidates", flowsHelp: "Skills you called in the same order, within one session, 3 times or more in {range}.", flowsMine: "Chained by you", flowsInside: "Already chained inside a skill", nSessions: "{n} sessions", noFlows: "None yet.", noFlowsLong: "No skills were called in the same order 3 times or more in this period. Try a longer one.", flowMineHelp: "Called in this order in {n} sessions, mostly with you typing a prompt to call the next one. A candidate to make into one skill.", flowInsideHelp: "Called in this order in {n} sessions, mostly with no prompt in between: the earlier skill called the next. It most likely works as a workflow already.", alreadyMentioned: "The text of an earlier step's skill mentions this skill.", kSessions: "Sessions", kChained: "Chained by you", kChainedSub: "a prompt before each step", kInside: "Inside a skill", kInsideSub: "no prompt in between", kMixed: "Mixed", kMixedSub: "some steps by you", draftNote: "draft · not saved", copyDraft: "Copy draft", draftCopied: "Copied the draft.",
     b_link: "link", "b_skill-shared": "shared link", contentSame: "the contents are the same", contentDiffers: "the contents differ", "d_skill-shared": "Points to the same folder ({real}) as the one in {others}, through a link. It is one skill, not a clash.",
