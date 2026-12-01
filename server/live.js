@@ -8,16 +8,17 @@ export const SHOW_MS = 30 * 60_000; // quiet for longer than this: not shown
 /**
  * [{ sid, cwd, branch, who, start, last, state: 'active' | 'idle' | 'finished', calls: [{ id, name }], run }]
  * finished: the session's workflow run wrote its last line and no skill was called after it.
- * files: the usage index's per-file state ({ open: { sid, at } }). runs: from runs.js, to show a
- * workflow's steps. mtimeOf(file): when a session file was last written.
+ * files: the usage index's per-file state ({ open: { sid, at }, lastAt }): lastAt is when its last user or
+ * assistant line was written (not the file's write time: the app appends records when archiving).
+ * runs: from runs.js, to show a workflow's steps.
  */
-export function buildLive({ files, totals, items, runs = [], now = Date.now(), mtimeOf = () => 0 }) {
+export function buildLive({ files, totals, items, runs = [], now = Date.now() }) {
   const match = keyMatcher(items);
   const bySid = new Map();
   for (const [file, st] of Object.entries(files || {})) {
     const sid = st.open?.sid;
     if (!sid) continue;
-    const last = mtimeOf(file);
+    const last = Date.parse(st.lastAt || '') || 0;
     if (!last || now - last > SHOW_MS) continue;
     // A session's subagents write files of their own: one entry per session, the latest write wins
     const e = bySid.get(sid) || { sid, start: st.open.at, last: 0 };

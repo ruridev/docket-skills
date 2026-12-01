@@ -11,14 +11,14 @@ const items = [
 ];
 
 test('sessions inside a call: running, idle, too old to show, and a subagent file merged', () => {
+  const lastAt = (ms) => new Date(ms).toISOString();
   const files = {
-    '/p/A.jsonl': { open: { sid: 'A', at: at(10) } },
-    '/p/A/subagents/x.jsonl': { open: { sid: 'A', at: at(8) } },
-    '/p/B.jsonl': { open: { sid: 'B', at: at(20) } },
-    '/p/C.jsonl': { open: { sid: 'C', at: at(90) } },
-    '/p/D.jsonl': { open: null }, // a prompt was typed after its last call
+    '/p/A.jsonl': { open: { sid: 'A', at: at(10) }, lastAt: lastAt(NOW - 5 * 60_000) },
+    '/p/A/subagents/x.jsonl': { open: { sid: 'A', at: at(8) }, lastAt: lastAt(NOW - 30_000) },
+    '/p/B.jsonl': { open: { sid: 'B', at: at(20) }, lastAt: lastAt(NOW - 10 * 60_000) },
+    '/p/C.jsonl': { open: { sid: 'C', at: at(90) }, lastAt: lastAt(NOW - SHOW_MS - 1) },
+    '/p/D.jsonl': { open: null, lastAt: lastAt(NOW) }, // a prompt was typed after its last call
   };
-  const mt = { '/p/A.jsonl': NOW - 5 * 60_000, '/p/A/subagents/x.jsonl': NOW - 30_000, '/p/B.jsonl': NOW - 10 * 60_000, '/p/C.jsonl': NOW - SHOW_MS - 1, '/p/D.jsonl': NOW };
   const totals = {
     seqs: {
       A: [{ k: 'dir:/s/review', at: at(60) }, { k: 'dir:/s/review', at: at(10) }, { k: 'dir:/s/fix', at: at(9) }, { k: 'dir:/s/fix', at: at(8) }],
@@ -27,7 +27,7 @@ test('sessions inside a call: running, idle, too old to show, and a subagent fil
     sess: { A: { cwd: 'shop', branch: 'feat', who: 'human' }, B: { cwd: 'blog', who: 'auto' } },
   };
   const runs = [{ sid: 'A', start: at(10), state: 'running', steps: [] }];
-  const live = buildLive({ files, totals, items, runs, now: NOW, mtimeOf: (f) => mt[f] });
+  const live = buildLive({ files, totals, items, runs, now: NOW });
   assert.deepEqual(live.map((e) => [e.sid, e.state]), [['A', 'active'], ['B', 'idle']]);
   const a = live[0];
   assert.deepEqual(a.calls.map((c) => c.name), ['review', 'fix'], 'only calls since the prompt, a repeat once');
@@ -39,11 +39,11 @@ test('sessions inside a call: running, idle, too old to show, and a subagent fil
 });
 
 test('a session whose workflow run has finished is shown as finished, until a skill is called again', () => {
-  const files = { '/p/G.jsonl': { open: { sid: 'G', at: at(10) } } };
+  const files = { '/p/G.jsonl': { open: { sid: 'G', at: at(10) }, lastAt: new Date(NOW).toISOString() } };
   const totals = { seqs: { G: [{ k: 'dir:/s/review', at: at(10) }] }, sess: {} };
   const done = { sid: 'G', start: at(10), state: 'done', result: 'PASS', doneAt: at(5), steps: [] };
-  const [g] = buildLive({ files, totals, items, runs: [done], now: NOW, mtimeOf: () => NOW });
+  const [g] = buildLive({ files, totals, items, runs: [done], now: NOW });
   assert.equal(g.state, 'finished');
   totals.seqs.G.push({ k: 'dir:/s/fix', at: at(2) });
-  assert.equal(buildLive({ files, totals, items, runs: [done], now: NOW, mtimeOf: () => NOW })[0].state, 'active');
+  assert.equal(buildLive({ files, totals, items, runs: [done], now: NOW })[0].state, 'active');
 });

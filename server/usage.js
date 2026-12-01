@@ -201,7 +201,14 @@ async function readFrom(file, st, totals) {
   st.offset = Math.min(pos, size);
 
   function processLine(line) {
-    if (!line || !worthParsing(line, st)) return;
+    if (!line) return;
+    // When the conversation last moved: user and assistant lines only. The app also appends its own
+    // records (archiving, costs…) to the file, so the file's write time says nothing about activity.
+    if (line.startsWith('{"type":"user"') || line.startsWith('{"type":"assistant"') || line.includes('"type":"user","') || line.includes('"type":"assistant","')) {
+      const m = /"timestamp":"([^"]+)"/.exec(line);
+      if (m && (!st.lastAt || m[1] > st.lastAt)) st.lastAt = m[1];
+    }
+    if (!worthParsing(line, st)) return;
     let rec;
     try { rec = JSON.parse(line); } catch { return; }
     feed(st, rec, totals);

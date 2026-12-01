@@ -168,3 +168,18 @@ test('a call through another folder that links to a skill (a --plugin-dir wrappe
   const s = summarize({ totals, items, range: '30d', prices: { models: {} }, dollars, today: '2026-12-01' });
   assert.equal(s.items.p.auto, 5);
 });
+
+test('the last conversation time ignores records the app appends later (archiving, cost)', async () => {
+  const claudeDir = tmpDir('claude');
+  const dataDir = tmpDir('data');
+  const file = path.join(claudeDir, 'projects', '-tmp-w', 's9.jsonl');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, [typed('go'), reply('r1', 1)].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const ix = new UsageIndex({ claudeDir, dataDir });
+  await ix.update();
+  assert.equal(ix.files[file].lastAt, T);
+  // What the desktop app writes when a session is archived: no user or assistant lines
+  fs.appendFileSync(file, [{ type: 'relocated', relocatedCwd: '/x' }, { type: 'cost-state', totalCostUSD: 1, timestamp: '2027-01-01T00:00:00Z' }].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  await ix.update();
+  assert.equal(ix.files[file].lastAt, T, 'still the last conversation line');
+});

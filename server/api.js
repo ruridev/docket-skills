@@ -139,7 +139,8 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
     }
 
     // ---------- what runs now (read every few seconds by the page) ----------
-    const mtimeOf = (file) => { try { return file ? fs.statSync(file).mtimeMs : 0; } catch { return 0; } };
+    // When a session's conversation last moved (its last user or assistant line), from the usage index
+    const mtimeOf = (file) => (file && Date.parse(usage.files[file]?.lastAt || '')) || 0;
     const runsNow = (items) => {
       const workflows = new Map();
       for (const it of items) if (it.workflow) { const w = parseWorkflow(bodyOf(it)); if (w) workflows.set(it.id, w); }
@@ -166,7 +167,7 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
     if (parts[0] === 'live' && parts.length === 1 && m === 'GET') {
       await freshen(3_000);
       const items = (last || rescan()).items;
-      const live = buildLive({ files: usage.files, totals: usage.totals, items, runs: runsNow(items), mtimeOf });
+      const live = buildLive({ files: usage.files, totals: usage.totals, items, runs: runsNow(items) });
       return { status: 200, body: { live, progress: usage.progress } };
     }
 
