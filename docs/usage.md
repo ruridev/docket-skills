@@ -130,6 +130,8 @@ Only the progress lines are kept, with the folder name, branch and session file 
 
 A skill you wrote whose `SKILL.md` calls two or more other skills or agents is listed under **Written by hand** in **Workflows**. A call is a Markdown link to the other skill's file (`[review](../review/SKILL.md)`, `agents/reviewer.md`) or a slash command (`/review`); a name in a sentence is not one. Skills made with the editor are listed under **Made here**.
 
+A skill that has run 10 times or more, but in fewer than 5% of those runs called any of the skills or agents its text names, only mentions them ("not for this, see …", a script in another skill's folder) and is not listed as a workflow.
+
 These are not edited here, and they write no progress lines, so they have **Runs** and **Measure** only:
 
 - A run is a call of the skill and the skills and agents called after it with no prompt typed in between. It ends when you type a prompt that calls a skill, or after 15 minutes with nothing written. A skill it calls that is a workflow itself does not end it.

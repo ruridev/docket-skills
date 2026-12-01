@@ -72,6 +72,9 @@ export function handChained(totals, items, ids, from, to) {
  * Everything the measure tab shows. created: when the workflow was first saved (ms). range: the
  * period chosen in the header; before and after are windows of that length on each side of created.
  */
+/** A run that called at least one of its steps */
+export const reachedStep = (r) => r.steps.some((x) => x.status !== 'todo');
+
 export function measure({ workflow, workflowId, created, runs, totals, items, range, now = Date.now() }) {
   const mine = runs.filter((r) => r.workflowId === workflowId);
   const days = RANGE_DAYS[range];
@@ -83,7 +86,7 @@ export function measure({ workflow, workflowId, created, runs, totals, items, ra
     const order = inRange[0]?.steps || workflow.steps.map((s) => ({ type: s.type, ref: s.ref }));
     const steps = order.map((s) => ({ type: s.type, ref: s.ref, called: inRange.filter((r) => r.steps.some((x) => x.ref === s.ref && x.type === s.type && x.status !== 'todo')).length }));
     // Runs that called at least one of its steps, and their time from start to the last call
-    const reached = inRange.filter((r) => r.steps.some((x) => x.status !== 'todo'));
+    const reached = inRange.filter(reachedStep);
     const durations = reached.filter((r) => r.state === 'done').map((r) => Date.parse(r.last) - Date.parse(r.start));
     return { hand: true, created: null, range, stats: { ...stats, medianMs: median(durations), reached: reached.length }, steps, compare: null, chainable: false };
   }

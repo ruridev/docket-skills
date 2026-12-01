@@ -119,6 +119,38 @@ test('a skill you wrote that calls other skills is listed as a workflow written 
   fs.rmSync(path.join(home.claudeDir, 'skills', 'ship'), { recursive: true });
 });
 
+test('a skill whose runs hardly ever call what its text names is not a workflow', async () => {
+  const sk = path.join(home.claudeDir, 'skills', 'mentions');
+  fs.mkdirSync(sk, { recursive: true });
+  fs.writeFileSync(path.join(sk, 'SKILL.md'), '---\nname: mentions\ndescription: Says where else to look.\n---\nNot for notes: see [release-notes](../release-notes/SKILL.md) or [create-pr](../create-pr/SKILL.md).\n');
+  const dir = path.join(home.claudeDir, 'projects', '-tmp-mentions');
+  fs.mkdirSync(dir, { recursive: true });
+  const now = Date.now();
+  const write = (n) => {
+    for (let i = 0; i < n; i++) {
+      const at = (min) => new Date(now - (i * 60 + 60 + min) * 60_000).toISOString(); // older than what counts as running now
+      const base = { sessionId: `m${i}`, cwd: '/tmp/mentions', entrypoint: 'cli' };
+      fs.writeFileSync(path.join(dir, `m${i}.jsonl`), [
+        { ...base, timestamp: at(10), type: 'user', message: { content: 'check this' } },
+        { ...base, timestamp: at(9), type: 'assistant', requestId: `q${i}`, message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'mentions' } }] } },
+        { ...base, timestamp: at(8), type: 'assistant', requestId: `w${i}`, message: { content: [{ type: 'text', text: 'done' }] } },
+      ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+    }
+  };
+  const settle = async () => {
+    await s.call('/api/usage/reindex', { method: 'POST' });
+    for (let i = 0; i < 50 && (await s.call('/api/usage')).data.progress.running; i++) await new Promise((r) => setTimeout(r, 100));
+    return (await s.call('/api/inventory')).data.items.find((i) => i.name === 'mentions');
+  };
+  write(9);
+  assert.equal((await settle()).handWorkflow, true, 'too few runs to tell');
+  write(10);
+  assert.ok(!(await settle()).handWorkflow);
+  fs.rmSync(sk, { recursive: true });
+  fs.rmSync(dir, { recursive: true });
+  await settle();
+});
+
 test('live and runs answer even with no history', async () => {
   const l = await s.call('/api/live');
   assert.equal(l.status, 200);

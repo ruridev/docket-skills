@@ -10,7 +10,7 @@ import { findFlows, draftSkill } from './flows.js';
 import { daysOf } from './usage.js';
 import { buildRuns, flatSteps } from './runs.js';
 import { buildLive } from './live.js';
-import { measure } from './measure.js';
+import { measure, reachedStep } from './measure.js';
 import { normalize, parse as parseWorkflow, render as renderWorkflow, preview as previewWorkflow, save as saveWorkflow, snapshotList as workflowSnapshots, snapshotRestore as restoreWorkflowSnapshot } from './workflow.js';
 import { disableSkill, restoreSkill, disabledList, togglePreview, toggleApply, snapshotList, snapshotRestore } from './disable.js';
 import { loadPrices, validatePrices, savePrices, dollars } from './price.js';
@@ -67,9 +67,19 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
   // of what was added is a few tens of milliseconds)
   const freshen = (ms = 20_000) => { if (!usage.progress.running && Date.now() - Date.parse(usage.progress.at || 0) > ms) return usage.update(); return null; };
 
+  // When a session's conversation last moved (its last user or assistant line), from the usage index
+  const mtimeOf = (file) => (file && Date.parse(usage.files[file]?.lastAt || '')) || 0;
+
   const rescan = () => {
     const r = scan({ claudeDir, claudeJson, projects: projects.all() });
     const hand = handWorkflows(r.items);
+    // A skill whose runs hardly ever call what its text names only mentions them (see also, not this one…)
+    const asRuns = new Map([...hand].map(([id, h]) => [id, { hand: true, steps: h.steps.map((x) => ({ type: x.kind, ref: x.ref })) }]));
+    const runs = buildRuns({ totals: usage.totals, items: r.items, workflows: asRuns, mtimeOf, perWorkflow: Infinity });
+    for (const id of asRuns.keys()) {
+      const mine = runs.filter((x) => x.workflowId === id);
+      if (mine.length >= 10 && mine.filter(reachedStep).length < mine.length * 0.05) hand.delete(id);
+    }
     for (const it of r.items) if (hand.has(it.id)) it.handWorkflow = true;
     last = { ...r, diags: diagnose(r.items, r.plugins), refs: relations(r.items), hand, at: new Date().toISOString() };
     return last;
@@ -125,8 +135,6 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       return { status: 200, body: { flows, range, progress: usage.progress } };
     }
     // ---------- workflow skills ----------
-    // When a session's conversation last moved (its last user or assistant line), from the usage index
-    const mtimeOf = (file) => (file && Date.parse(usage.files[file]?.lastAt || '')) || 0;
     // What a step may call: the skills and agents that are on
     const refsOf = (items) => ({
       skill: new Set(items.filter((i) => i.kind === 'skill' && i.enabled !== false).map((i) => i.invoke)),
