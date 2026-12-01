@@ -1,6 +1,89 @@
 // The signed-in API. index.js has already checked the Host, Origin, header and session.
-export function createApi() {
+import fs from 'node:fs';
+import path from 'node:path';
+import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR } from './paths.js';
+import { Projects, readJson } from './store.js';
+import { scan, bodyOf } from './scan.js';
+
+const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+const count = (dir, test) => { try { return fs.readdirSync(dir).filter((f) => test(path.join(dir, f), f)).length; } catch { return 0; } };
+
+/** What a folder holds for Claude Code, e.g. { skills: 12, agents: 2, docs: ['CLAUDE.md'] }, or null for nothing. */
+export function setupOf(dir) {
+  const c = path.join(dir, '.claude');
+  const found = {
+    skills: count(path.join(c, 'skills'), (p) => fs.existsSync(path.join(p, 'SKILL.md'))),
+    agents: count(path.join(c, 'agents'), (p, f) => f.endsWith('.md')),
+    commands: count(path.join(c, 'commands'), () => true),
+    settings: fs.existsSync(path.join(c, 'settings.json')),
+    mcp: fs.existsSync(path.join(dir, '.mcp.json')),
+    docs: ['CLAUDE.md', 'AGENTS.md'].filter((f) => fs.existsSync(path.join(dir, f))),
+  };
+  const any = found.skills || found.agents || found.commands || found.settings || found.mcp || found.docs.length;
+  return any ? found : null;
+}
+
+/**
+ * Folders Claude Code was opened in (~/.claude.json "projects") that hold Claude Code files (skills, agents, CLAUDE.md and so on). A git
+ * worktree (.git is a file) is left out: it has the same files as the repository it came from.
+ */
+export function projectCandidates({ claudeDir, claudeJson, registered }) {
+  const known = Object.keys(readJson(claudeJson, {}).projects || {});
+  const taken = new Set(registered);
+  let worktrees = 0;
+  const out = [];
+  for (const p of known) {
+    if (!path.isAbsolute(p) || !isDir(p)) continue;
+    let real;
+    try { real = fs.realpathSync(p); } catch { continue; }
+    try { if (fs.statSync(path.join(real, '.git')).isFile()) { worktrees++; continue; } } catch { /* not a git folder */ }
+    const setup = setupOf(real);
+    if (!setup) continue;
+    // Claude Code keeps each folder's sessions in projects/<path with every non-alphanumeric as ->
+    let last = 0;
+    try { last = fs.statSync(path.join(claudeDir, 'projects', p.replace(/[^A-Za-z0-9]/g, '-'))).mtimeMs; } catch { /* never */ }
+    if (!out.some((x) => x.path === real)) out.push({ path: real, setup, lastUsed: last ? new Date(last).toISOString() : null, registered: taken.has(real) });
+  }
+  out.sort((a, b) => (b.lastUsed || '').localeCompare(a.lastUsed || ''));
+  return { candidates: out, worktrees };
+}
+
+export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUDE_JSON, dataDir = DATA_DIR } = {}) {
+  const projects = new Projects(dataDir);
+  let last = null; // the latest scan, for looking items up by id
+
+  const rescan = () => { last = { ...scan({ claudeDir, claudeJson, projects: projects.all() }), at: new Date().toISOString() }; return last; };
+  const find = (id) => (last || rescan()).items.find((i) => i.id === id) || rescan().items.find((i) => i.id === id);
+
   return async function api(req, url) {
+    const parts = url.pathname.split('/').filter(Boolean).slice(1); // after "api"
+    const m = req.method;
+
+    if (parts[0] === 'inventory' && m === 'GET') {
+      const r = rescan();
+      return { status: 200, body: { items: r.items, plugins: r.plugins, projects: projects.all(), scannedAt: r.at } };
+    }
+
+    // Only ids from the scan are accepted, never a path: the API can't be pointed at other files.
+    if (parts[0] === 'items' && parts[1] && m === 'GET') {
+      const it = find(parts[1]);
+      if (!it) return { status: 404, body: { error: 'not_found' } };
+      return { status: 200, body: { item: it, body: bodyOf(it) } };
+    }
+
+    if (parts[0] === 'projects' && parts.length === 1) {
+      if (m === 'GET') return { status: 200, body: { projects: projects.all(), ...projectCandidates({ claudeDir, claudeJson, registered: projects.all().map((p) => p.path) }) } };
+      if (m === 'POST') {
+        const body = await readBody(req);
+        const r = projects.add(body.path);
+        return r.error ? { status: 400, body: r } : { status: 200, body: r };
+      }
+      if (m === 'DELETE') {
+        const body = await readBody(req);
+        return projects.remove(String(body.path || '')) ? { status: 200, body: { ok: true } } : { status: 404, body: { error: 'not_found' } };
+      }
+    }
+
     return { status: 404, body: { error: 'not_found' } };
   };
 }

@@ -14,7 +14,17 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const $ = (sel, root = document) => root.querySelector(sel);
 
 // ---------- state ----------
-let modal = null; // { type: 'settings' | ..., ... }
+let modal = null; // { type: 'settings' | 'projects' | 'toggle', ... }
+let inv = null; // { items, plugins, projects, scannedAt }
+let usage = null; // { items: { id: totals }, ... } from /api/usage
+const ui = {
+  sel: '', tab: 'usage', range: '30d',
+  q: '', kind: 'all', showOff: false, sort: 'calls',
+  open: loadJson('docket-skills-open', { user: true }), more: {},
+};
+const bodies = new Map(); // id -> file text
+function loadJson(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch { return fallback; } }
+function saveJson(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* storage blocked */ } }
 
 // The API token from sign-in, kept in this origin's storage (cookies alone are shared with every localhost port)
 const apiToken = () => { try { return localStorage.getItem('docket-token') || '1'; } catch { return '1'; } };
@@ -97,6 +107,182 @@ function openSettings() {
   api('/api/auth').then((r) => { if (modal?.type === 'settings') { modal.user = r.data.user || ''; renderSettings(); } });
 }
 
+// ---------- inventory helpers ----------
+const KINDS = ['skill', 'agent', 'command', 'hook', 'mcp', 'doc'];
+const RANGES = ['7d', '30d', '90d', 'all'];
+const TOP = 10;
+const fmtN = (n) => (n == null ? '' : Number(n).toLocaleString(lang));
+const byId = (id) => inv?.items.find((i) => i.id === id);
+const isOff = (it) => it.enabled === false;
+const statOf = (it) => usage?.items?.[it.id] || null;
+const diagsOf = (it) => (inv?.diags || []).filter((d) => d.id === it.id);
+const chev = '<svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function groupsOf() {
+  const items = inv.items.filter((it) => ui.showOff || !isOff(it));
+  const groups = [{ key: 'user', label: '~/.claude', items: items.filter((i) => i.source === 'user') }];
+  const plug = items.filter((i) => i.source === 'plugin');
+  if (plug.length) groups.push({ key: 'plugin', label: tr('gPlugins'), items: plug });
+  for (const p of inv.projects) groups.push({ key: `p:${p.path}`, label: tr('gProject', { name: items.find((i) => i.owner === p.path)?.ownerLabel || p.path.split(/[\\/]/).pop() }), items: items.filter((i) => i.owner === p.path) });
+  return groups;
+}
+
+function matches(it) {
+  if (ui.kind !== 'all' && it.kind !== ui.kind) return false;
+  const q = ui.q.trim().toLowerCase();
+  if (!q) return true;
+  return [it.name, it.invoke, it.description, it.command, it.ownerLabel].some((v) => v && String(v).toLowerCase().includes(q));
+}
+
+function sortRows(rows) {
+  const s = (it) => statOf(it) || {};
+  const by = {
+    calls: (a, b) => (s(b).n || 0) - (s(a).n || 0),
+    cost: (a, b) => (s(b).usd || 0) - (s(a).usd || 0),
+    last: (a, b) => String(s(b).last || '').localeCompare(String(s(a).last || '')),
+    name: () => 0,
+  }[ui.sort];
+  return rows.sort((a, b) => by(a, b) || a.name.localeCompare(b.name));
+}
+
+function badgeOf(it) {
+  const ds = diagsOf(it);
+  const worst = ds.find((d) => d.level === 'err') || ds.find((d) => d.level === 'warn') || ds.find((d) => d.level === 'info');
+  if (isOff(it)) return `<span class="badge">${esc(tr('off'))}</span>`;
+  return worst ? `<span class="badge ${worst.level}">${esc(tr(`b_${worst.code}`))}</span>` : '';
+}
+
+// ---------- sidebar ----------
+function renderSide() {
+  const side = $('#side');
+  if (!inv) { side.innerHTML = `<div class="side-empty">${esc(tr('loading'))}</div>`; return; }
+  const visible = inv.items.filter((it) => ui.showOff || !isOff(it));
+  const kindCount = (k) => visible.filter((i) => k === 'all' || i.kind === k).length;
+  const searching = !!ui.q.trim() || ui.kind !== 'all';
+  const groups = groupsOf().map((g) => {
+    const open = searching || !!ui.open[g.key];
+    const rows = sortRows(g.items.filter((it) => it.kind !== 'hook' && matches(it)));
+    const shown = searching || ui.more[g.key] ? rows : rows.slice(0, TOP);
+    const hooks = g.items.filter((it) => it.kind === 'hook' && matches(it));
+    const events = [...new Set(hooks.map((h) => h.event))].map((ev) => ({ ev, n: hooks.filter((h) => h.event === ev).length }));
+    const total = g.items.filter((it) => it.kind !== 'hook').length;
+    const alert = g.items.some((it) => diagsOf(it).some((d) => d.level === 'err')) ? 'err' : g.items.some((it) => diagsOf(it).some((d) => d.level === 'warn')) ? 'warn' : '';
+    if (searching && !rows.length && !events.length) return '';
+    return `<button class="grp" type="button" data-group="${esc(g.key)}" aria-expanded="${open}">${chev}<span class="grow">${esc(g.label)}</span><span class="n">${fmtN(total)}${events.length ? ` · hook ${fmtN(hooks.length)}` : ''}</span>${alert ? `<span class="badge ${alert}">!</span>` : ''}</button>
+      ${open ? `<div class="grp-body">
+        ${shown.map((it) => {
+          const st = statOf(it);
+          return `<button class="row-btn${ui.sel === it.id ? ' on' : ''}${isOff(it) ? ' off' : ''}" type="button" data-sel="${it.id}"><span class="k">${esc(tr(`k_${it.kind}`))}</span><span class="nm" title="${esc(it.invoke || it.name)}">${esc(it.name)}</span>${badgeOf(it)}<span class="c">${st ? fmtN(st.n) : ''}</span></button>`;
+        }).join('')}
+        ${!searching && rows.length > TOP ? `<button class="more" type="button" data-more="${esc(g.key)}">${esc(ui.more[g.key] ? tr('showTop', { n: TOP }) : tr('showRest', { n: rows.length - TOP }))}</button>` : ''}
+        ${events.length ? `<div class="sub">${esc(tr('hookEvents'))}</div>${events.map(({ ev, n }) => `<button class="row-btn${ui.sel === `hook:${ev}` ? ' on' : ''}" type="button" data-sel="hook:${esc(ev)}"><span class="k">hook</span><span class="nm">${esc(ev)}</span><span class="c">${esc(tr('nHooks', { n }))}</span></button>`).join('')}` : ''}
+      </div>` : ''}`;
+  }).join('');
+  side.innerHTML = `<div class="side-tools">
+      <input type="search" id="q" placeholder="${esc(tr('search'))}" aria-label="${esc(tr('search'))}" value="${esc(ui.q)}">
+      <div class="kinds" role="group" aria-label="${esc(tr('kind'))}">${['all', ...KINDS].map((k) => `<button type="button" class="kind-chip${ui.kind === k ? ' on' : ''}" data-kind="${k}" aria-pressed="${ui.kind === k}">${esc(k === 'all' ? tr('all') : tr(`k_${k}`))} ${fmtN(kindCount(k))}</button>`).join('')}</div>
+      <div class="row">
+        <label><input type="checkbox" id="showOff"${ui.showOff ? ' checked' : ''}>${esc(tr('showOff'))}</label>
+        <label>${esc(tr('sort'))}<select id="sort">${['calls', 'cost', 'last', 'name'].map((s) => `<option value="${s}"${ui.sort === s ? ' selected' : ''}>${esc(tr(`s_${s}`))}</option>`).join('')}</select></label>
+      </div>
+    </div>
+    <nav class="side-list" aria-label="${esc(tr('inventory'))}">${groups || `<div class="side-empty">${esc(tr('noMatch'))}</div>`}</nav>`;
+}
+
+// ---------- detail ----------
+function renderDetail() {
+  const box = $('#detail');
+  if (!inv) { box.innerHTML = ''; return; }
+  if (ui.sel.startsWith('hook:')) return renderHookEvent(box, ui.sel.slice(5));
+  const it = byId(ui.sel);
+  if (!it) { box.innerHTML = `<div class="empty-d">${esc(tr('pickOne'))}</div>`; return; }
+  const src = it.source === 'user' ? tr('srcUser') : it.source === 'plugin' ? tr('srcPlugin', { name: it.ownerLabel }) : tr('srcProject', { name: it.ownerLabel });
+  const tabs = it.kind === 'mcp' ? [] : it.kind === 'doc' ? ['content', 'rel'] : ['usage', 'content', 'rel'];
+  if (tabs.length && !tabs.includes(ui.tab)) ui.tab = tabs[0];
+  box.innerHTML = `<div class="d-head">
+      <div class="d-title">
+        <div class="line"><h1>${esc(it.invoke && it.invoke !== it.name ? it.invoke : it.name)}</h1><span class="tag">${esc(tr(`k_${it.kind}`))}</span><span class="tag">${esc(src)}</span>${isOff(it) ? `<span class="tag">${esc(tr('off'))}</span>` : ''}</div>
+        <div class="path">${esc(it.path)}</div>
+        ${it.description ? `<p>${esc(it.description)}</p>` : ''}
+      </div>
+      <div class="d-act" id="dAct">${actionHtml(it)}</div>
+    </div>
+    ${diagsOf(it).map((d) => `<div class="notice ${d.level}"><code>${esc(d.code)}</code><span>${esc(tr(`d_${d.code}`, d.args || {}))}</span></div>`).join('')}
+    ${it.kind === 'mcp' ? mcpHtml(it) : `<nav class="tabs" aria-label="${esc(tr('tabs'))}">${tabs.map((t) => `<button type="button" class="${ui.tab === t ? 'on' : ''}" data-tab="${t}" aria-pressed="${ui.tab === t}">${esc(tr(`t_${t}`))}</button>`).join('')}</nav>
+    <div id="tabBody">${ui.tab === 'usage' ? usageHtml(it) : ui.tab === 'rel' ? relHtml(it) : contentHtml(it)}</div>`}`;
+  if (ui.tab === 'content' && !bodies.has(it.id)) loadBody(it.id);
+}
+
+function contentHtml(it) {
+  const body = bodies.get(it.id);
+  return `<div class="file"><div class="file-head"><span class="mono">${esc(it.path.split(/[\\/]/).pop())}</span><span class="grow"></span><span>${esc(tr('readOnly'))}</span>
+      <button class="btn btn-sm" type="button" data-copy="${esc(it.path)}">${esc(tr('copyPath'))}</button></div>
+    <pre>${body == null ? esc(tr('loading')) : esc(body)}</pre></div>`;
+}
+
+async function loadBody(id) {
+  const r = await api(`/api/items/${encodeURIComponent(id)}`);
+  bodies.set(id, r.ok ? r.data.body : '');
+  if (ui.sel === id && ui.tab === 'content') renderDetail();
+}
+
+function mcpHtml(it) {
+  const m = it.mcp || {};
+  const kv = (k, v) => (v ? `<div class="kv"><span>${esc(k)}</span><code>${esc(v)}</code></div>` : '');
+  return `<div class="hook" style="grid-template-columns: minmax(0, 1fr)">
+    ${kv(tr('transport'), m.transport)}${kv(tr('command'), m.command)}${kv('URL', m.url)}
+    ${kv('env', m.envKeys?.length ? m.envKeys.join(', ') + '  (' + tr('valuesHidden') + ')' : '')}
+    ${kv('headers', m.headerKeys?.length ? m.headerKeys.join(', ') + '  (' + tr('valuesHidden') + ')' : '')}
+  </div>`;
+}
+
+// Every hook of one event, listed by source: yours, plugins, projects (matching hooks run in parallel).
+function renderHookEvent(box, ev) {
+  const order = { user: 0, plugin: 1, project: 2 };
+  const hooks = inv.items.filter((i) => i.kind === 'hook' && i.event === ev).sort((a, b) => order[a.source] - order[b.source]);
+  const where = (h) => (h.source === 'user' ? tr('srcUser') : h.source === 'plugin' ? tr('srcPlugin', { name: h.ownerLabel }) : tr('srcProject', { name: h.ownerLabel }));
+  box.innerHTML = `<div class="d-head"><div class="d-title">
+      <div class="line"><h1>${esc(ev)}</h1><span class="tag">${esc(tr('hookEvent'))}</span></div>
+      <p>${esc(tr('hookEventHelp', { n: hooks.length }))}</p></div></div>
+    <div class="hooks">${hooks.map((h, i) => `<div class="hook">
+      <span class="no">${i + 1}</span>
+      <div class="kv"><span>${esc(tr('where'))}</span><code>${esc(where(h))}${isOff(h) ? ` · ${esc(tr('off'))}` : ''}  ${esc(h.path)}</code></div>
+      <div class="kv"><span>matcher</span><code>${esc(h.matcher || tr('any'))}</code></div>
+      <div class="kv"><span>${esc(h.hookType)}</span><code>${esc(h.command || '—')}</code></div>
+    </div>`).join('')}</div>`;
+}
+
+// Filled in by the usage and relations code below.
+function usageHtml() { return `<div class="empty-d">${esc(tr('noUsageYet'))}</div>`; }
+function relHtml() { return ''; }
+function actionHtml() { return ''; }
+
+// ---------- summary and period ----------
+function renderRanges() {
+  $('#ranges').innerHTML = `<div class="seg" role="group" aria-label="${esc(tr('period'))}">${RANGES.map((r) => `<button type="button" class="${ui.range === r ? 'on' : ''}" data-range="${r}" aria-pressed="${ui.range === r}">${esc(tr(`r_${r}`))}</button>`).join('')}</div>`;
+}
+function renderSummary() {
+  if (!inv) { $('#summary').innerHTML = ''; return; }
+  const n = (k) => inv.items.filter((i) => i.kind === k && !isOff(i)).length;
+  $('#summary').innerHTML = `<span class="count">${esc(tr('k_skill'))} <strong>${fmtN(n('skill'))}</strong></span>
+    <span class="count">${esc(tr('k_agent'))} <strong>${fmtN(n('agent'))}</strong></span>
+    <span class="count">${esc(tr('k_command'))} <strong>${fmtN(n('command'))}</strong></span>
+    <span class="count">hook <strong>${fmtN(n('hook'))}</strong></span>
+    <span class="note-r">${esc(tr('scannedAt', { t: new Date(inv.scannedAt).toLocaleTimeString(lang) }))}</span>`;
+}
+
+async function loadInventory() {
+  const r = await api('/api/inventory');
+  if (!r.ok) return toast(tr('errGeneric', { message: r.data.error || r.status }));
+  inv = r.data;
+  bodies.clear();
+  if (!ui.sel || !(byId(ui.sel) || ui.sel.startsWith('hook:'))) {
+    const first = groupsOf()[0]?.items.find((i) => i.kind !== 'hook');
+    ui.sel = first ? first.id : '';
+  }
+  render();
+}
+
 // ---------- events ----------
 document.addEventListener('click', async (e) => {
   const t = e.target.closest('button, a, [data-overlay]');
@@ -104,6 +290,14 @@ document.addEventListener('click', async (e) => {
   if (t.matches('[data-overlay]')) { if (e.target === t) closeModal(); return; }
   const d = t.dataset;
   if (t.id === 'settingsBtn') return openSettings();
+  if (t.id === 'reloadBtn') return loadInventory();
+  if (d.sel) { ui.sel = d.sel; renderSide(); return renderDetail(); }
+  if (d.group) { ui.open[d.group] = !ui.open[d.group]; saveJson('docket-skills-open', ui.open); return renderSide(); }
+  if (d.more) { ui.more[d.more] = !ui.more[d.more]; return renderSide(); }
+  if (d.kind) { ui.kind = d.kind; return renderSide(); }
+  if (d.tab) { ui.tab = d.tab; return renderDetail(); }
+  if (d.range) { ui.range = d.range; return render(); }
+  if (d.copy) { try { await navigator.clipboard.writeText(d.copy); toast(tr('copied')); } catch { toast(d.copy); } return; }
   if (d.pane && modal?.type === 'settings') { modal.pane = d.pane; return renderSettings(); }
   if (d.themePick !== undefined) { window.docketTheme.apply(d.themePick); return renderSettings(); }
   if (d.langPick) {
@@ -120,10 +314,28 @@ document.addEventListener('click', async (e) => {
   }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modal) closeModal(); });
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'q') return;
+  ui.q = e.target.value;
+  renderSide();
+  // Rendering replaced the box: put the cursor back
+  const q = $('#q');
+  q.focus();
+  q.setSelectionRange(q.value.length, q.value.length);
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'showOff') { ui.showOff = e.target.checked; renderSide(); }
+  if (e.target.id === 'sort') { ui.sort = e.target.value; renderSide(); }
+});
 
 function render() {
+  document.documentElement.lang = lang;
   renderHeader();
+  renderRanges();
+  renderSummary();
+  renderSide();
+  renderDetail();
 }
 
-document.documentElement.lang = lang;
 render();
+loadInventory();

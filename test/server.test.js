@@ -2,13 +2,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import path from 'node:path';
-import { startServer, tmpDir } from './helpers.js';
+import { startServer } from './helpers.js';
+import { makeHome } from './fixtures.js';
 
 let s;
 before(async () => {
-  const home = tmpDir('home');
-  s = await startServer({ claudeDir: path.join(home, '.claude'), claudeJson: path.join(home, '.claude.json') });
+  const h = makeHome();
+  s = await startServer({ claudeDir: h.claudeDir, claudeJson: h.claudeJson });
 });
 after(() => s.stop());
 
@@ -37,4 +37,24 @@ test('signed in, the page is the app and static files stay inside web/', async (
   assert.match(page, /id="side"/);
   const r = await fetch(s.base + '/..%2Fpackage.json');
   assert.equal(r.status, 404);
+});
+
+test('inventory lists the setup; an item is read only by an id from the scan', async () => {
+  const inv = await s.call('/api/inventory');
+  assert.equal(inv.status, 200);
+  const skill = inv.data.items.find((i) => i.name === 'release-notes');
+  const one = await s.call(`/api/items/${skill.id}`);
+  assert.match(one.data.body, /# Release notes/);
+  assert.equal((await s.call('/api/items/..%2F..%2Fetc%2Fpasswd')).status, 404);
+});
+
+test('projects are added by real path, listed as candidates, and removed', async () => {
+  const c = await s.call('/api/projects');
+  assert.equal(c.data.candidates.length, 1);
+  const p = c.data.candidates[0].path;
+  assert.equal((await s.call('/api/projects', { method: 'POST', body: { path: 'relative/dir' } })).status, 400);
+  assert.equal((await s.call('/api/projects', { method: 'POST', body: { path: p } })).data.project.path, p);
+  const inv = await s.call('/api/inventory');
+  assert.ok(inv.data.items.some((i) => i.source === 'project' && i.name === 'deploy'));
+  assert.equal((await s.call('/api/projects', { method: 'DELETE', body: { path: p } })).status, 200);
 });
