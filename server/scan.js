@@ -138,7 +138,7 @@ function docsIn(dir, names, base) {
 // ---------- the three kinds of source ----------
 
 function userItems(claudeDir, claudeJson) {
-  const base = { source: 'user', owner: 'user', ownerLabel: '~/.claude', enabled: true };
+  const base = { source: 'user', owner: 'user', ownerLabel: '~/.claude', enabled: true, root: claudeDir };
   const settingsFile = path.join(claudeDir, 'settings.json');
   const settings = readJson(settingsFile, {});
   return [
@@ -175,7 +175,7 @@ function pluginItems(p) {
   const root = p.installPath;
   const manifest = readJson(path.join(root, '.claude-plugin', 'plugin.json'), {});
   const name = manifest.name || p.name;
-  const base = { source: 'plugin', owner: p.key, ownerLabel: name, enabled: p.enabled, plugin: name };
+  const base = { source: 'plugin', owner: p.key, ownerLabel: name, enabled: p.enabled, plugin: name, root };
   const dirs = (field, def) => [path.join(root, def), ...pathsOf(root, manifest[field])].filter((d, i, a) => inside(root, d) && a.indexOf(d) === i);
   const items = [];
   for (const d of dirs('skills', 'skills')) items.push(...(isFile(path.join(d, 'SKILL.md')) ? skillsIn(path.dirname(d), base).filter((s) => s.dir === d) : skillsIn(d, base)));
@@ -195,7 +195,7 @@ function pluginItems(p) {
 
 function projectItems(project, claudeJson, label) {
   const dir = project.path;
-  const base = { source: 'project', owner: dir, ownerLabel: label, enabled: true };
+  const base = { source: 'project', owner: dir, ownerLabel: label, enabled: true, root: dir };
   if (!isDir(dir)) return [];
   const cdir = path.join(dir, '.claude');
   const settingsFile = path.join(cdir, 'settings.json');
@@ -233,6 +233,16 @@ export function scan({ claudeDir, claudeJson, projects }) {
     if (!it.invoke && (it.kind === 'skill' || it.kind === 'command' || it.kind === 'agent')) it.invoke = it.name;
     // What the checks need from the frontmatter; the detail view reads the file itself
     if (it.kind === 'skill') it.fmName = it.fm ? it.fm.name || '' : null;
+    // Reached through a symlink inside its source (the item itself, or a folder between it and
+    // ~/.claude / the project / the plugin): where it really is. Links above the source don't count.
+    if (it.kind !== 'hook' && it.kind !== 'mcp') {
+      const at = it.dir || it.path;
+      try {
+        const real = fs.realpathSync(at);
+        if (real !== path.join(fs.realpathSync(it.root), path.relative(it.root, at))) it.real = real;
+      } catch { /* gone */ }
+    }
+    delete it.root;
     delete it.fm;
   }
   return { items, plugins };

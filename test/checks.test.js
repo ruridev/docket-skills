@@ -1,5 +1,7 @@
 // Checks and links on the fake home: broken @imports, shared names, missing headers, mentions.
 import { test } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { scan } from '../server/scan.js';
 import { diagnose, relations, importsOf } from '../server/checks.js';
@@ -46,4 +48,27 @@ test('links: a skill mentioning another, and a doc importing a doc', () => {
   assert.ok(refs[projectDoc.id].includes(agents.id));
   // two copies of create-pr don't link to each other
   for (const id of prs) assert.ok(!(refs[id] || []).some((x) => prs.includes(x)));
+});
+
+test('a skill linked to the same folder as another is shared, not a clash; the link is shown', () => {
+  const h2 = makeHome();
+  // ~/.claude/skills/deploy -> the project's deploy skill
+  fs.symlinkSync(path.join(h2.project, '.claude', 'skills', 'deploy'), path.join(h2.claudeDir, 'skills', 'deploy'));
+  const r2 = scan({ claudeDir: h2.claudeDir, claudeJson: h2.claudeJson, projects: [{ path: h2.project }] });
+  const d2 = diagnose(r2.items, r2.plugins);
+  const deploys = r2.items.filter((i) => i.kind === 'skill' && i.invoke === 'deploy');
+  assert.equal(deploys.length, 2);
+  const mine = deploys.find((i) => i.source === 'user');
+  assert.equal(mine.real, fs.realpathSync(path.join(h2.project, '.claude', 'skills', 'deploy')));
+  for (const it of deploys) {
+    const codes = d2.filter((x) => x.id === it.id).map((x) => x.code);
+    assert.ok(codes.includes('skill-shared') && !codes.includes('skill-shadowed'), codes.join());
+  }
+});
+
+test('two different folders with the same name are a clash, and say whether the contents differ', () => {
+  const pr = d.filter((x) => x.code === 'skill-shadowed' && x.args.name === 'create-pr');
+  assert.equal(pr.length, 2);
+  assert.ok(pr.every((x) => x.args.content === 'differs'));
+  assert.equal(item((i) => i.source === 'user' && i.name === 'create-pr').real, undefined, 'a plain folder has no link');
 });

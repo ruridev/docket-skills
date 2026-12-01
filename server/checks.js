@@ -37,18 +37,29 @@ export function diagnose(items, plugins = []) {
       }
     }
   }
-  // The same name in more than one place (plugin skills are called plugin:name, so they never clash)
+  // The same name in more than one place (plugin skills are called plugin:name, so they never clash).
+  // Copies reached through symlinks to the same folder are one skill, shared: not a clash.
   const byName = new Map();
   for (const it of items) {
     if (!['skill', 'command'].includes(it.kind) || it.source === 'plugin' || it.enabled === false) continue;
     if (!byName.has(it.invoke)) byName.set(it.invoke, []);
     byName.get(it.invoke).push(it);
   }
+  const realOf = (it) => { try { return fs.realpathSync(it.dir || it.path); } catch { return it.dir || it.path; } };
+  const where = (o) => (o.source === 'user' ? '~/.claude' : o.ownerLabel);
   for (const [name, same] of byName) {
     if (same.length < 2) continue;
     for (const it of same) {
-      const others = same.filter((o) => o !== it).map((o) => (o.source === 'user' ? '~/.claude' : o.ownerLabel)).join(', ');
-      out.push({ id: it.id, code: 'skill-shadowed', level: 'warn', args: { name, others } });
+      const others = same.filter((o) => o !== it);
+      const apart = others.filter((o) => realOf(o) !== realOf(it));
+      const shared = others.filter((o) => realOf(o) === realOf(it));
+      if (apart.length) {
+        const text = bodyOf(it);
+        const content = apart.every((o) => bodyOf(o) === text) ? 'same' : 'differs';
+        out.push({ id: it.id, code: 'skill-shadowed', level: 'warn', args: { name, others: apart.map(where).join(', '), content } });
+      } else if (shared.length) {
+        out.push({ id: it.id, code: 'skill-shared', level: 'info', args: { others: shared.map(where).join(', '), real: realOf(it) } });
+      }
     }
   }
   for (const p of plugins) {

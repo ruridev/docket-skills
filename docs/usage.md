@@ -49,7 +49,8 @@ The history is read once in full, then only what was added since, at most every 
 | Check | Means |
 | --- | --- |
 | broken | A `@path` in `CLAUDE.md` or `AGENTS.md` points to a file that doesn't exist. Code blocks and `` `code` `` are skipped. |
-| same name | A skill or command has the same name in `~/.claude` and a project (or two projects). |
+| same name | A skill or command has the same name in `~/.claude` and a project (or two projects), in different folders. The detail says whether their contents are the same. |
+| link | The item is reached through a symlink inside `~/.claude`, the project or the plugin; the detail shows the folder it really is in. Two items with the same name that link to the same folder are one skill, shared, and not a clash. |
 | no header | A `SKILL.md` has no `---` header with a name and a description. |
 | name differs | The name in a skill's header differs from its folder name. |
 | unused | A skill had no calls in the chosen period. |

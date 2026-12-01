@@ -186,10 +186,12 @@ function sortRows(rows) {
 }
 
 function badgeOf(it) {
-  const ds = diagsOf(it);
+  // "shared through a link" needs no badge of its own: the link badge says it
+  const ds = diagsOf(it).filter((d) => d.code !== 'skill-shared');
   const worst = ds.find((d) => d.level === 'err') || ds.find((d) => d.level === 'warn') || ds.find((d) => d.level === 'info');
-  if (isOff(it)) return `<span class="badge">${esc(tr('off'))}</span>`;
-  return worst ? `<span class="badge ${worst.level}">${esc(tr(`b_${worst.code}`))}</span>` : '';
+  const link = it.real ? `<span class="badge link" title="${esc(`\u2192 ${it.real}`)}">${esc(tr('b_link'))}</span>` : '';
+  if (isOff(it)) return `<span class="badge">${esc(tr('off'))}</span>${link}`;
+  return (worst ? `<span class="badge ${worst.level}">${esc(tr(`b_${worst.code}`))}</span>` : '') + link;
 }
 
 // ---------- sidebar ----------
@@ -243,11 +245,12 @@ function renderDetail() {
       <div class="d-title">
         <div class="line"><h1>${esc(it.invoke && it.invoke !== it.name ? it.invoke : it.name)}</h1><span class="tag">${esc(tr(`k_${it.kind}`))}</span><span class="tag">${esc(src)}</span>${isOff(it) ? `<span class="tag">${esc(tr('off'))}</span>` : ''}${it.source === 'plugin' && inv.plugins.find((p) => p.key === it.owner)?.blocklisted ? `<span class="tag">${esc(tr('blocklisted'))}</span>` : ''}</div>
         <div class="path">${esc(it.path)}</div>
+        ${it.real ? `<div class="path"><span class="badge link">${esc(tr('b_link'))}</span> \u2192 ${esc(it.real)}</div>` : ''}
         ${it.description ? `<p>${esc(it.description)}</p>` : ''}
       </div>
       <div class="d-act" id="dAct">${actionHtml(it)}</div>
     </div>
-    ${diagsOf(it).map((d) => `<div class="notice ${d.level}"><code>${esc(d.code)}</code><span>${esc(tr(`d_${d.code}`, d.args || {}))}</span></div>`).join('')}
+    ${diagsOf(it).map((d) => `<div class="notice ${d.level}"><code>${esc(d.code)}</code><span>${esc(tr(`d_${d.code}`, { ...d.args, content: d.args?.content ? tr(d.args.content === 'same' ? 'contentSame' : 'contentDiffers') : '' }))}</span></div>`).join('')}
     ${it.kind === 'mcp' ? mcpHtml(it) : `<nav class="tabs" aria-label="${esc(tr('tabs'))}">${tabs.map((t) => `<button type="button" class="${ui.tab === t ? 'on' : ''}" data-tab="${t}" aria-pressed="${ui.tab === t}">${esc(tr(`t_${t}`))}</button>`).join('')}</nav>
     <div id="tabBody">${ui.tab === 'usage' ? usageHtml(it) : ui.tab === 'rel' ? relHtml(it) : contentHtml(it)}</div>`}`;
   if (ui.tab === 'content' && !bodies.has(it.id)) loadBody(it.id);
