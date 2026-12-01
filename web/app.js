@@ -189,9 +189,9 @@ function badgeOf(it) {
   // "shared through a link" needs no badge of its own: the link badge says it
   const ds = diagsOf(it).filter((d) => d.code !== 'skill-shared');
   const worst = ds.find((d) => d.level === 'err') || ds.find((d) => d.level === 'warn') || ds.find((d) => d.level === 'info');
-  const link = it.real ? `<span class="badge link" title="${esc(`\u2192 ${it.real}`)}">${esc(tr('b_link'))}</span>` : '';
+  const link = it.real ? `<span class="badge link" data-tip="${esc(`\u2192 ${it.real}`)}">${esc(tr('b_link'))}</span>` : '';
   if (isOff(it)) return `<span class="badge">${esc(tr('off'))}</span>${link}`;
-  return (worst ? `<span class="badge ${worst.level}" title="${esc(diagText(worst))}">${esc(tr(`b_${worst.code}`))}</span>` : '') + link;
+  return (worst ? `<span class="badge ${worst.level}" data-tip="${esc(diagText(worst))}">${esc(tr(`b_${worst.code}`))}</span>` : '') + link;
 }
 
 // The sentence a check shows in the detail view
@@ -226,7 +226,7 @@ function renderSide() {
     const alert = found.some((f) => f.d.level === 'err') ? 'err' : found.length ? 'warn' : '';
     const alertTip = alertText(found);
     if (searching && !rows.length && !events.length) return '';
-    return `<button class="grp" type="button" data-group="${esc(g.key)}" aria-expanded="${open}">${chev}<span class="grow">${esc(g.label)}</span><span class="n">${fmtN(total)}${events.length ? ` · hook ${fmtN(hooks.length)}` : ''}</span>${alert ? `<span class="badge ${alert}" title="${esc(alertTip)}" aria-label="${esc(alertTip)}">!</span>` : ''}</button>
+    return `<button class="grp" type="button" data-group="${esc(g.key)}" aria-expanded="${open}">${chev}<span class="grow">${esc(g.label)}</span><span class="n">${fmtN(total)}${events.length ? ` · hook ${fmtN(hooks.length)}` : ''}</span>${alert ? `<span class="badge ${alert}" data-tip="${esc(alertTip)}" aria-label="${esc(alertTip)}">!</span>` : ''}</button>
       ${open ? `<div class="grp-body">
         ${shown.map((it) => {
           const st = statOf(it);

@@ -181,7 +181,10 @@ a.icon-btn { color: var(--muted); }
 .badge { flex: none; font-size: 11px; padding: 0 6px; border-radius: 10px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
 .badge.warn { border-color: var(--warn); color: var(--warn); }
 .badge.err { border-color: var(--danger); color: var(--danger); }
-.grp .badge[title], .row-btn .badge[title] { cursor: help; }
+/* Tooltips drawn by CSS: the browser's own (title) waits about a second before showing */
+[data-tip] { position: relative; cursor: help; }
+[data-tip]:hover::after { content: attr(data-tip); position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: max-content; max-width: 280px; padding: 6px 10px; border-radius: 6px; background: var(--text); color: var(--panel); font-size: 12px; font-weight: 400; line-height: 1.5; white-space: pre-line; text-align: left; overflow-wrap: anywhere; pointer-events: none; opacity: 0; animation: tip-in 0s .15s forwards; }
+@keyframes tip-in { to { opacity: 1; } }
 .badge.link { border-color: var(--accent); color: var(--accent); }
 .side-empty { padding: 24px 12px; text-align: center; color: var(--muted); font-size: 13px; }
 

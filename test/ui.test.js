@@ -59,7 +59,7 @@ test('every view renders, and text from files is escaped', async () => {
   assert.ok(t.inv.items.length > 10);
   // A group's "!" says what is wrong and where
   t.renderSide();
-  const tip = /class="badge err" title="([^"]*)"/.exec(els.get('side').innerHTML)[1].split('\n');
+  const tip = /class="badge err" data-tip="([^"]*)"/.exec(els.get('side').innerHTML)[1].split('\n');
   assert.equal(tip[0], '1 errors · 2 warnings');
   assert.deepEqual(tip.slice(1).sort(), ['broken: CLAUDE.md', 'no header: no-front', 'same name: create-pr']);
 
