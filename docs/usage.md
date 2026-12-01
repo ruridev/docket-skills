@@ -1,0 +1,66 @@
+# Using docket-skills
+
+For setup, see [Setup](setup.md).
+
+## Signing in
+
+The first time you open docket-skills, it asks you to create an account: a name and a password of 8 characters or more. There is one account and no email, because nothing is ever sent out and the account only guards this app on this PC. From then on every API call needs the signed-in session.
+
+- Creating the account needs a setup code. While there is no account, the server prints a link with the code when it starts (`Create the account: http://127.0.0.1:4610/?setup=...`), and the code is also in `data/setup-code` (readable by your user only). Opening the link fills in the code; the code is removed once the account exists.
+- The account is kept in `data/auth.json` (0600): a scrypt hash of the password and the secret that signs the session cookie. A session lasts 30 days and survives restarts.
+- Browsers send `localhost` cookies to every port, so the cookie alone is not a session: signing in also gives the page an API token, kept in this browser's storage for this address only and sent with every API call.
+- **Sign out** ends every session of this account, in every browser.
+- Forgot the password? Run `node server/index.js --reset-password` in this folder. It removes only the account and prints a new setup code; your data stays.
+
+## The list
+
+The sidebar groups everything by where it comes from: `~/.claude`, your plugins, and each project you added.
+
+- A group opens and closes when you press its name. An open group shows its top 10 (by the sort you chose) and a **Show more** button. While you search or filter by kind, every match is shown.
+- Hooks are shown per event (`SessionStart`, `PreToolUse`…). Opening an event lists every hook on it, from `~/.claude`, plugins and projects, with its matcher and command. Hooks whose matcher fits run together, in parallel.
+- Skills of a plugin that is off are hidden; tick **Show plugins that are off** to see them.
+- Values that look like secrets are hidden: tokens and passwords in hook commands, MCP server `env` and header values, and the query string of MCP URLs.
+
+What is read:
+
+| From | Items |
+| --- | --- |
+| `~/.claude` | `skills/*/SKILL.md`, `agents/`, `commands/`, `CLAUDE.md`, hooks in `settings.json`, MCP servers in `~/.claude.json` |
+| Plugins | the ones in `plugins/installed_plugins.json`: their skills, agents, commands, hooks and MCP servers, also when `.claude-plugin/plugin.json` names other folders or holds the hooks itself |
+| Projects you add | `.claude/skills`, `.claude/agents`, `.claude/commands`, hooks in `.claude/settings.json` and `settings.local.json`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/CLAUDE.md` |
+
+A plugin's skills and commands are called as `plugin:name`, and the detail view shows that name.
+
+## Usage numbers
+
+docket-skills reads your session history in `~/.claude/projects/` and counts:
+
+- **Calls**: each time a skill runs through the Skill tool, and each slash command. When a slash command loads a skill, that is one call. A call is matched to the exact skill folder Claude Code loaded, so two skills with the same name in different places are counted apart.
+- **You or automated**: a session started with `claude -p` or the Agent SDK counts as automated; any other session (the terminal, the desktop app, an IDE) counts as yours.
+- **Tokens**: the usage of every response after a call, up to the next prompt you type in that session. If a second skill is called before that, it is counted as a call, but the tokens stay with the first one. Tokens a subagent used are in the subagent's own file and are not added to the call that started it.
+- **Cost**: tokens times the prices in **Settings › Prices**. A model with no price adds no dollars; the number is marked as partial.
+- **All time (Claude Code's count)**: Claude Code's own count of skill uses, from `~/.claude.json`. It is not limited to the period you chose.
+- Built-in commands such as `/clear` or `/model` are not counted, because they are not part of your setup.
+
+The history is read once in full, then only what was added since, at most every 20 seconds while the page asks. Only daily totals are kept, in `data/usage/`: never prompts, skill arguments or replies.
+
+## Checks
+
+| Check | Means |
+| --- | --- |
+| broken | A `@path` in `CLAUDE.md` or `AGENTS.md` points to a file that doesn't exist. Code blocks and `` `code` `` are skipped. |
+| same name | A skill or command has the same name in `~/.claude` and a project (or two projects). |
+| no header | A `SKILL.md` has no `---` header with a name and a description. |
+| name differs | The name in a skill's header differs from its folder name. |
+| unused | A skill had no calls in the chosen period. |
+
+## Links
+
+The **Links** tab shows which items a skill, agent, command or instruction file mentions, and which mention it. A name with `-` or `:` counts wherever it appears as a word; a short plain name such as `test` counts only when written as `/test` or `` `test` ``, so ordinary words don't link everything. `CLAUDE.md` and `AGENTS.md` also link to the files they `@import`.
+
+## Switching things off
+
+- **Switch off** (your own skills only) moves the skill's folder from `~/.claude/skills` to `data/disabled-skills/`. Nothing is deleted. A symlinked skill is moved as the link. Claude Code no longer sees it from the next session.
+- **Turn plugin off / on** changes that plugin's value in `enabledPlugins` in `~/.claude/settings.json`. You see the diff first. Only that one value is edited, so the rest of the file stays exactly as written. Right before writing, the file is read again: if it changed since the diff was made (Claude Code writes this file too), nothing is written and you see the new diff. The file is copied to `data/snapshots/` first.
+- **Settings › Undo** puts a skill back (unless something with its name is in its old place now) and puts a snapshot of `settings.json` back (keeping the current file as a snapshot too).
+- Project skills are shown only. Moving one would show as a deletion in that project's git repository.
