@@ -236,6 +236,8 @@ function renderSide() {
         ${events.length ? `<div class="hook-sec"><div class="sub">${esc(tr('hookEvents'))}</div>${events.map(({ ev, n }) => `<button class="row-btn${ui.sel === `hook:${ev}` ? ' on' : ''}" type="button" data-sel="hook:${esc(ev)}"><span class="k">hook</span><span class="nm">${esc(ev)}</span><span class="c">${esc(tr('nHooks', { n }))}</span></button>`).join('')}</div>` : ''}
       </div>` : ''}</section>`;
   }).join('');
+  // Redrawing replaces the list: keep where it was scrolled to
+  const scrolled = side.querySelector?.('.side-list')?.scrollTop || 0;
   side.innerHTML = `<div class="side-tools">
       <input type="search" id="q" placeholder="${esc(tr('search'))}" aria-label="${esc(tr('search'))}" value="${esc(ui.q)}">
       <div class="kinds" role="group" aria-label="${esc(tr('kind'))}">${['all', ...KINDS].map((k) => `<button type="button" class="kind-chip${ui.kind === k ? ' on' : ''}" data-kind="${k}" aria-pressed="${ui.kind === k}">${esc(k === 'all' ? tr('all') : tr(`k_${k}`))} ${fmtN(kindCount(k))}</button>`).join('')}</div>
@@ -245,6 +247,8 @@ function renderSide() {
       </div>
     </div>
     <nav class="side-list" aria-label="${esc(tr('inventory'))}">${groups || `<div class="side-empty">${esc(tr('noMatch'))}</div>`}</nav>`;
+  const list = side.querySelector?.('.side-list');
+  if (list) list.scrollTop = scrolled;
 }
 
 // ---------- detail ----------
