@@ -1,0 +1,19 @@
+{
+  "name": "docket-skills",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ruridev/docket-skills.git"
+  },
+  "description": "See the Claude Code skills, agents, hooks and settings on this PC, and how much each one is used.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test \"test/*.test.js\""
+  }
+}

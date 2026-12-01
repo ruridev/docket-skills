@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-theme-key="docket-skills-theme" data-lang-key="docket-skills-lang" data-header="X-Docket-Skills" data-reset="node server/index.js --reset-password">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docket-skills</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="login.css">
+<script src="login.js"></script>
+</head>
+<body>
+<main class="auth">
+  <form class="auth-card" id="authForm" hidden novalidate>
+    <div class="auth-brand">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M30 9q1-6 7-5M33 9q3-3 6-1"/><circle cx="32" cy="34" r="24" fill="#f2c94c"/><circle cx="23" cy="29" r="3.2" fill="#1f2328" stroke="none"/><circle cx="41" cy="29" r="3.2" fill="#1f2328" stroke="none"/><circle cx="24" cy="28" r="1" fill="#fff" stroke="none"/><circle cx="42" cy="28" r="1" fill="#fff" stroke="none"/><ellipse cx="32" cy="39" rx="9" ry="5" fill="#f2994a"/><path d="M24 39h16"/><circle cx="15" cy="37" r="3" fill="#f4a6a6" stroke="none"/><circle cx="49" cy="37" r="3" fill="#f4a6a6" stroke="none"/></svg>
+      <span>docket-skills</span>
+    </div>
+    <h1 id="authTitle"></h1>
+    <p class="auth-help" id="authHelp"></p>
+    <label class="auth-field" id="authCodeRow" hidden><span id="authCodeLabel"></span><input id="authCode" autocomplete="off" spellcheck="false" maxlength="64"></label>
+    <label class="auth-field"><span id="authNameLabel"></span><input id="authName" name="username" autocomplete="username" maxlength="64" required></label>
+    <label class="auth-field"><span id="authPassLabel"></span><input id="authPass" name="password" type="password" autocomplete="current-password" minlength="8" maxlength="1024" required></label>
+    <label class="auth-field" id="authConfirmRow"><span id="authConfirmLabel"></span><input id="authConfirm" type="password" autocomplete="new-password" maxlength="1024"></label>
+    <p class="auth-err" id="authErr" role="alert"></p>
+    <button class="auth-btn" id="authSubmit" type="submit"></button>
+    <p class="auth-note" id="authNote"><span id="authForgot"></span><br><code id="authCmd"></code></p>
+  </form>
+</main>
+</body>
+</html>
