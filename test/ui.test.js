@@ -53,7 +53,7 @@ test('every view renders, and text from files is escaped', async () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'web', 'i18n.js'), 'utf8'), ctx);
   const app = fs.readFileSync(path.join(ROOT, 'web', 'app.js'), 'utf8')
     // let the test call into the app
-    + '\nwindow.__t = { ui, render, loadWfInfo, renderWfEditor, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, openWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, onPick, pickOne, loadMeasure, measureHtml, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; }, setFlows(v) { flows = v; } };';
+    + '\nwindow.__t = { ui, render, loadWfInfo, renderWfEditor, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, openWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, onPick, pickOne, loadMeasure, measureHtml, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; }, setFlows(v) { flows = v; }, setLive(v) { live = v; } };';
   vm.runInContext(app, ctx);
   const t = ctx.window.__t;
   await t.loadInventory();
@@ -215,6 +215,17 @@ test('every view renders, and text from files is escaped', async () => {
   await t.loadLive();
   assert.match(els.get('detail').innerHTML, /No session is using a skill|liveNoneLong/);
   assert.match(els.get('views').innerHTML, /data-view="live"/);
+  // A session on a line: its state as a colour, the skill in use marked, a workflow's step dots
+  const notesItem = t.inv.items.find((i) => i.name === 'release-notes');
+  t.setLive([{ sid: 'abcdef123456', cwd: '/tmp/app', branch: 'main', who: 'human', start: new Date().toISOString(), last: new Date().toISOString(), state: 'active',
+    calls: [{ id: notesItem.id, name: '<b>x</b>' }, { id: notesItem.id, name: 'release-notes' }], run: { steps: [{ path: '1', type: 'skill', ref: 'release-notes', status: 'current' }] } }]);
+  t.renderSide(); t.renderDetail();
+  const lv = els.get('detail').innerHTML;
+  assert.match(lv, /class="sl st-active"/);
+  assert.match(lv, /class="chip now" type="button" data-goto="[0-9a-f]{12}">release-notes/);
+  assert.match(lv, /class="sd skill s-current"/);
+  assert.ok(lv.includes('&lt;b&gt;x&lt;/b&gt;') && !lv.includes('<b>x</b>'));
+  assert.match(els.get('side').innerHTML, /<span class="nm mono">release-notes/);
   t.ui.view = 'list';
 
   // Dialogs

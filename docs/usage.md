@@ -53,9 +53,9 @@ The history is read once in full, then only what was added since, at most every 
 **Running** (in the header) shows the sessions that are using a skill right now, refreshed every 3 seconds while it is open; the number on the tab is refreshed every 10 seconds. docket-skills never starts Claude: run skills in Claude Code as usual, and they show up here.
 
 - A session is shown when it called a skill since its last prompt and its session file was written in the last 30 minutes. Written in the last 2 minutes: **Running**; otherwise **Idle** (for example waiting for your answer).
-- Each card shows the folder and git branch, you or `claude -p`, when it started, and the skills called since the last prompt (including ones a skill read to follow), in order; the last one is the one in use. Press a skill to see its details in the side panel.
-- A workflow skill also shows its steps (see [Runs](#runs)).
-- The list on the left counts the sessions in each skill.
+- Each session is a line. The bar on its left is its state: green while it is working (something written in the last 2 minutes), yellow while it waits, grey once its workflow finished. Then the folder and git branch, the skills called since the last prompt (including ones a skill read to follow) in order, with the one in use marked, and how long ago it started. Hover for whether you or `claude -p` started it; press a skill to see its details in the side panel.
+- A workflow skill also shows its steps as dots after the skills (see [Runs](#runs)).
+- The list on the left shows how many sessions are in each skill, as a bar.
 
 ## Workflow candidates
 

@@ -930,7 +930,6 @@ function onWfInput(el) {
 }
 
 // ---------- runs of a workflow (from the session history, refreshed while the view is open) ----------
-const STEP_ICON = { todo: '·', current: '▶', done: '✓', pass: '✓', fail: '✕', blocked: '⚠' };
 const fmtAgo = (iso) => {
   const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
   return min < 60 ? tr('minutes', { n: min }) : tr('hours', { n: Math.floor(min / 60), m: min % 60 });
@@ -950,13 +949,13 @@ function runsHtml() {
     const state = `${tr(`rs_${r.state}`)}${r.result ? ` · ${r.result}` : ''}`;
     const where = [r.cwd, r.branch].filter(Boolean).join(' · ') || r.sid.slice(0, 8);
     const when = `${r.who === 'auto' ? tr('who_auto') : tr('who_human')} · ${tr('startedAgo', { t: fmtAgo(r.start) })}${r.state === 'stale' ? ` · ${tr('quietFor', { t: fmtAgo(r.last) })}` : ''}`;
-    const dots = r.steps.map((x, i) => `${i ? `<b class="${x.status === 'todo' ? '' : 'on'}"></b>` : ''}<i class="sd ${x.type} s-${x.status}" title="${esc(`${x.path} ${stepLabel(x)}${x.round ? ` · ${tr('roundOf', { r: x.round })}` : ''} · ${tr(`ss_${x.status}`)}`)}"></i>`).join('');
     return `<div class="run2"><span class="st" style="background:${RUN_DOT[r.state] || 'var(--muted)'}" data-tip="${esc(state)}" aria-label="${esc(state)}"></span>
-      <span class="dots" role="img" aria-label="${esc(r.steps.map((x) => `${x.path} ${tr(`ss_${x.status}`)}`).join(', '))}">${dots}</span>
+      ${stepDots(r)}
       <span class="when" data-tip="${esc(`${where}\n${when}`)}">${esc(Date.now() - Date.parse(r.start) < 86_400_000 ? fmtAgo(r.start) : fmtDay(r.start))}</span></div>`;
   }).join('');
 }
-const runStepsHtml = (r) => `<ol class="run-steps">${r.steps.map((s) => `<li class="rst-${s.status}" style="padding-left:${(s.path.split('.').length - 1) * 20}px"><span class="ic" aria-hidden="true">${STEP_ICON[s.status]}</span><span class="pn">${esc(s.path)}</span><span class="lb">${esc(stepLabel(s))}</span>${s.round ? `<span class="small muted">${esc(tr('roundOf', { r: s.round }))}</span>` : ''}<span class="sr">${esc(tr(`ss_${s.status}`))}</span></li>`).join('')}</ol>`;
+// A run's steps as dots: shape by kind, colour by how far it got; the step and its state in the tooltip
+const stepDots = (r) => `<span class="dots" role="img" aria-label="${esc(r.steps.map((x) => `${x.path} ${tr(`ss_${x.status}`)}`).join(', '))}">${r.steps.map((x, i) => `${i ? `<b class="${x.status === 'todo' ? '' : 'on'}"></b>` : ''}<i class="sd ${x.type} s-${x.status}" title="${esc(`${x.path} ${stepLabel(x)}${x.round ? ` \u00b7 ${tr('roundOf', { r: x.round })}` : ''} \u00b7 ${tr(`ss_${x.status}`)}`)}"></i>`).join('')}</span>`;
 let runsTimer = 0;
 async function loadRuns() {
   clearTimeout(runsTimer);
@@ -973,29 +972,42 @@ async function loadRuns() {
 function renderLiveSide() {
   const side = $('#side');
   if (!live) { side.innerHTML = `<div class="side-empty">${esc(tr('loading'))}</div>`; return; }
-  // How many sessions are in each skill now
+  // How many sessions are in each skill now, as a bar
   const count = new Map();
   for (const e of live) for (const c of new Set(e.calls.map((x) => x.name))) count.set(c, (count.get(c) || 0) + 1);
-  side.innerHTML = `<div class="side-tools"><p class="m0 small muted">${esc(tr('liveHelp'))}</p></div>
-    <nav class="side-list" aria-label="${esc(tr('vLive'))}"><section class="grp-wrap"><div class="grp" role="heading" aria-level="2">${esc(tr('liveBySkill'))}<span class="grow"></span><span class="n">${fmtN(count.size)}</span></div>
+  const max = Math.max(1, ...count.values());
+  side.innerHTML = `<nav class="side-list flows-side" aria-label="${esc(tr('vLive'))}"><section class="grp-wrap"><div class="grp" role="heading" aria-level="2">${esc(tr('liveBySkill'))}<span class="grow"></span><span class="n">${fmtN(count.size)}</span></div>
       <div class="grp-body">${[...count].sort((a, b) => b[1] - a[1]).map(([name, n]) => {
         const it = inv?.items.find((i) => (i.invoke || i.name) === name);
-        return `<button class="row-btn" type="button"${it ? ` data-goto="${it.id}"` : ' disabled'}><span class="nm">${esc(name)}</span><span class="c">${esc(tr('nSessions', { n }))}</span></button>`;
+        return `<button class="row-btn" type="button" title="${esc(tr('nSessions', { n }))}"${it ? ` data-goto="${it.id}"` : ' disabled'}><span class="nm mono">${esc(name)}</span><span class="cbar live-bar"><i style="width:${(n / max) * 100}%"></i></span><span class="c">${fmtN(n)}</span></button>`;
       }).join('') || `<div class="side-empty">${esc(tr('liveNone'))}</div>`}</div></section></nav>`;
 }
 
+// One line per session: a colour bar for its state, where it runs, the skills called since the last
+// prompt (the last one is in use), a workflow's step dots, and how long it has run.
 function renderLive() {
   const box = $('#detail');
   if (!live) { box.innerHTML = `<div class="empty-d">${esc(tr('loading'))}</div>`; return; }
-  box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line"><h1>${esc(tr('vLiveTitle'))}</h1></div>
-      <p>${esc(tr('liveLong'))}</p></div></div>
-    ${live.length ? `<div class="runs">${live.map((e) => `<div class="run-card st-${e.state === 'active' ? 'running' : e.state === 'finished' ? 'done' : 'stale'}">
-      <div class="run-head"><span class="badge ${e.state === 'active' ? 'rs-running' : e.state === 'finished' ? 'rs-done' : 'rs-stale'}">${esc(tr(e.state === 'active' ? 'lvActive' : e.state === 'finished' ? 'rs_done' : 'lvIdle'))}${e.state === 'finished' && e.run?.result ? ` \u00b7 ${esc(e.run.result)}` : ''}</span>
-        <span class="mono">${esc([e.cwd, e.branch].filter(Boolean).join(' · ') || e.sid.slice(0, 8))}</span>
-        <span class="small muted">${esc(e.who === 'auto' ? tr('who_auto') : tr('who_human'))} · ${esc(tr('startedAgo', { t: fmtAgo(e.start) }))}${e.state === 'idle' ? ` · ${esc(tr('quietFor', { t: fmtAgo(e.last) }))}` : ''}</span></div>
-      <div class="flow-chain">${e.calls.map((c, i) => `${i ? '<span class="flow-arrow">→</span>' : ''}${c.id ? `<button class="flow-step${i === e.calls.length - 1 ? ' on' : ''}" type="button" data-goto="${c.id}">${esc(c.name)}</button>` : `<span class="flow-step">${esc(c.name)}</span>`}`).join('')}</div>
-      ${e.run ? runStepsHtml(e.run) : ''}
-    </div>`).join('')}</div>` : `<div class="empty-d">${esc(tr('liveNoneLong'))}</div>`}`;
+  const n = (st) => live.filter((e) => e.state === st).length;
+  const legend = [['active', 'lvActive'], ['idle', 'lvIdle'], ['finished', 'rs_done']].map(([k, l]) => `<span><i class="st-${k}"></i>${esc(tr(l))}</span>`).join('');
+  const head = `<div class="map-head"><h1>${esc(tr('vLive'))}</h1><span class="mark" data-tip="${esc(`${tr('liveHelp')}\n${tr('liveLong')}`)}">${INFO_ICON}</span>
+      ${live.length ? `<span class="cnt"><span class="live"></span><strong>${fmtN(n('active'))}</strong>${esc(tr('lvActive'))}</span><span class="cnt"><strong>${fmtN(n('idle'))}</strong>${esc(tr('lvIdle'))}</span>
+      <span class="grow"></span><div class="legend">${legend}</div>` : ''}</div>`;
+  if (!live.length) { box.innerHTML = `<div class="flows-map">${head}<div class="empty-d">${esc(tr('liveNoneLong'))}</div></div>`; return; }
+  const row = (e) => {
+    const where = e.cwd ? e.cwd.split(/[\\/]/).pop() : e.sid.slice(0, 8);
+    const who = e.who === 'auto' ? tr('who_auto') : tr('who_human');
+    const state = tr(e.state === 'active' ? 'lvActive' : e.state === 'finished' ? 'rs_done' : 'lvIdle') + (e.state === 'finished' && e.run?.result ? ` · ${e.run.result}` : '');
+    const chip = (c, i) => {
+      const cls = `chip${i === e.calls.length - 1 ? ' now' : ''}`;
+      return `${i ? '<span class="arr"></span>' : ''}${c.id ? `<button class="${cls}" type="button" data-goto="${c.id}">${esc(c.name)}</button>` : `<span class="${cls}">${esc(c.name)}</span>`}`;
+    };
+    return `<div class="sl st-${e.state}"><span class="bar" data-tip="${esc(state)}" aria-label="${esc(state)}"></span>
+      <div class="who" title="${esc([e.cwd, e.branch, who].filter(Boolean).join(' · '))}"><span class="p">${esc(where)}</span><span class="b">${e.state === 'active' ? '<span class="live"></span>' : ''}${esc(e.branch || who)}</span></div>
+      <div class="chain">${e.calls.map(chip).join('')}${e.run ? stepDots(e.run) : ''}</div>
+      <div class="t" data-tip="${esc(`${tr('startedAgo', { t: fmtAgo(e.start) })} · ${who}`)}"><strong>${esc(fmtAgo(e.start))}</strong>${esc(e.state === 'idle' ? tr('quietFor', { t: fmtAgo(e.last) }) : state)}</div></div>`;
+  };
+  box.innerHTML = `<div class="flows-map">${head}<div class="lanes2">${live.map(row).join('')}</div></div>`;
 }
 
 // Every 3 seconds while the view is open; every 10 otherwise, for the count in the header
