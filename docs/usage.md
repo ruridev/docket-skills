@@ -44,6 +44,16 @@ docket-skills reads your session history in `~/.claude/projects/` and counts:
 
 The history is read once in full, then only what was added since, at most every 20 seconds while the page asks. Only daily totals are kept, in `data/usage/`: never prompts, skill arguments or replies.
 
+## Workflow candidates
+
+**Workflow candidates** (in the header) lists skills you called in the same order, within one session, in 3 sessions or more in the chosen period. Runs are 2 to 4 calls long; a call repeated right away counts once, and a run inside a longer one that appears just as often is left out.
+
+- **Chained by you**: before most steps, you typed a prompt to call the next skill. These are the ones worth making into a single skill.
+- **Already chained inside a skill**: most of the time there was no prompt in between, so the earlier skill called the next one. It probably works as a workflow already. An arrow is green when an earlier step's text mentions the next skill.
+- Each candidate comes with a SKILL.md draft that runs the steps in order. It is made from a template, is never saved, and can be copied.
+
+To know who chained what, docket-skills also keeps the order of calls per session: the skill, the time, and whether a prompt was typed before it. Nothing you typed is kept.
+
 ## Checks
 
 | Check | Means |

@@ -17,7 +17,9 @@ const $ = (sel, root = document) => root.querySelector(sel);
 let modal = null; // { type: 'settings' | 'projects' | 'toggle', ... }
 let inv = null; // { items, plugins, projects, scannedAt }
 let usage = null; // { items: { id: totals }, ... } from /api/usage
+let flows = null; // { flows: [...] } from /api/flows
 const ui = {
+  view: 'list', flow: '', // the list, or workflow candidates
   sel: '', tab: 'usage', range: '30d',
   q: '', kind: 'all', showOff: false, sort: 'calls',
   open: loadJson('docket-skills-open', { user: true }), more: {},
@@ -210,6 +212,7 @@ function alertText(found) {
 
 // ---------- sidebar ----------
 function renderSide() {
+  if (ui.view === 'flows') return renderFlowsSide();
   const side = $('#side');
   if (!inv) { side.innerHTML = `<div class="side-empty">${esc(tr('loading'))}</div>`; return; }
   const visible = inv.items.filter((it) => ui.showOff || !isOff(it));
@@ -253,6 +256,7 @@ function renderSide() {
 
 // ---------- detail ----------
 function renderDetail() {
+  if (ui.view === 'flows') return renderFlowDetail();
   const box = $('#detail');
   if (!inv) { box.innerHTML = ''; return; }
   if (ui.sel.startsWith('hook:')) return renderHookEvent(box, ui.sel.slice(5));
@@ -348,6 +352,65 @@ function usageHtml(it) {
         ${u.models.map((m) => `<tr><td>${esc(m.model)}</td><td>${fmtTok(m.in)}</td><td>${fmtTok(m.out)}</td><td>${fmtTok(m.cw5 + m.cw1)}</td><td>${fmtTok(m.cr)}</td><td>${fmtUsd(m.usd)}</td></tr>`).join('')}
       </tbody></table></div>` : '<span class="muted small">—</span>'}</section>
     </div>`;
+}
+
+// ---------- workflow candidates ----------
+const flowKey = (f) => f.steps.join('>');
+const nameOf = (id) => { const t = byId(id); return t ? t.invoke || t.name : '?'; };
+
+function renderViews() {
+  $('#views').innerHTML = `<div class="seg" role="group" aria-label="${esc(tr('view'))}">${[['list', 'vList'], ['flows', 'vFlows']].map(([v, l]) => `<button type="button" class="${ui.view === v ? 'on' : ''}" data-view="${v}" aria-pressed="${ui.view === v}">${esc(tr(l))}</button>`).join('')}</div>`;
+}
+
+async function loadFlows() {
+  const r = await api(`/api/flows?range=${ui.range}`);
+  if (r.ok) flows = r.data;
+  if (flows && !flows.flows.some((f) => flowKey(f) === ui.flow)) ui.flow = flows.flows[0] ? flowKey(flows.flows[0]) : '';
+  if (ui.view === 'flows') { renderSide(); renderDetail(); }
+}
+
+function renderFlowsSide() {
+  const side = $('#side');
+  if (!flows || !inv) { side.innerHTML = `<div class="side-empty">${esc(tr('loading'))}</div>`; return; }
+  const row = (f) => `<button class="row-btn flow-row${ui.flow === flowKey(f) ? ' on' : ''}" type="button" data-flow="${esc(flowKey(f))}">
+      <span class="nm">${f.steps.map((id) => esc(nameOf(id))).join('<span class="arrow"> → </span>')}</span>
+      <span class="c">${esc(tr('nSessions', { n: f.sessions }))}</span></button>`;
+  const mine = flows.flows.filter((f) => f.kind === 'human');
+  const inside = flows.flows.filter((f) => f.kind === 'inside');
+  const scrolled = side.querySelector?.('.side-list')?.scrollTop || 0;
+  side.innerHTML = `<div class="side-tools"><p class="m0 small muted">${esc(tr('flowsHelp', { range: tr(`r_${ui.range}`) }))}</p></div>
+    <nav class="side-list" aria-label="${esc(tr('vFlows'))}">
+      <section class="grp-wrap"><div class="grp" role="heading" aria-level="2">${esc(tr('flowsMine'))}<span class="grow"></span><span class="n">${fmtN(mine.length)}</span></div>
+        <div class="grp-body">${mine.map(row).join('') || `<div class="side-empty">${esc(tr('noFlows'))}</div>`}</div></section>
+      ${inside.length ? `<section class="grp-wrap"><div class="grp" role="heading" aria-level="2">${esc(tr('flowsInside'))}<span class="grow"></span><span class="n">${fmtN(inside.length)}</span></div>
+        <div class="grp-body">${inside.map(row).join('')}</div></section>` : ''}
+    </nav>`;
+  const list = side.querySelector?.('.side-list');
+  if (list) list.scrollTop = scrolled;
+}
+
+function renderFlowDetail() {
+  const box = $('#detail');
+  const f = flows?.flows.find((x) => flowKey(x) === ui.flow);
+  if (!f) { box.innerHTML = `<div class="empty-d">${esc(flows ? tr('noFlowsLong') : tr('loading'))}</div>`; return; }
+  // An arrow is marked when an earlier step's text already mentions the next skill
+  const mentioned = (i) => f.steps.slice(0, i).some((id) => (inv.refs?.[id] || []).includes(f.steps[i]));
+  const chain = f.steps.map((id, i) => `${i ? `<span class="flow-arrow${mentioned(i) ? ' known' : ''}"${mentioned(i) ? ` data-tip="${esc(tr('alreadyMentioned'))}"` : ''}>→</span>` : ''}<button class="flow-step" type="button" data-goto="${id}">${esc(nameOf(id))}</button>`).join('');
+  const kpi = (l, v, sub) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div><div class="s">${esc(sub)}</div></div>`;
+  box.innerHTML = `<div class="d-head"><div class="d-title">
+      <div class="line"><h1>${esc(f.steps.map(nameOf).join(' → '))}</h1><span class="tag">${esc(tr(f.kind === 'inside' ? 'flowsInside' : 'flowsMine'))}</span></div>
+      <p>${esc(tr(f.kind === 'inside' ? 'flowInsideHelp' : 'flowMineHelp', { n: f.sessions }))}</p></div></div>
+    <div class="flow-chain">${chain}</div>
+    <div class="kpis">
+      ${kpi(tr('kSessions'), fmtN(f.sessions), tr(`r_${ui.range}`))}
+      ${kpi(tr('kChained'), fmtN(f.human), tr('kChainedSub'))}
+      ${kpi(tr('kInside'), fmtN(f.inside), tr('kInsideSub'))}
+      ${kpi(tr('kMixed'), fmtN(f.mixed), tr('kMixedSub'))}
+      ${kpi(tr('kLast'), fmtDay(f.last), '')}
+    </div>
+    <div class="file"><div class="file-head"><span class="mono">${esc(f.draft.name)}/SKILL.md</span><span class="grow"></span><span>${esc(tr('draftNote'))}</span>
+      <button class="btn btn-sm" type="button" data-act="copyDraft">${esc(tr('copyDraft'))}</button></div>
+      <pre>${esc(f.draft.text)}</pre></div>`;
 }
 
 let usageTimer = 0;
@@ -591,7 +654,14 @@ document.addEventListener('click', async (e) => {
   if (d.more) { ui.more[d.more] = !ui.more[d.more]; return renderSide(); }
   if (d.kind) { ui.kind = d.kind; return renderSide(); }
   if (d.tab) { ui.tab = d.tab; return renderDetail(); }
-  if (d.range) { ui.range = d.range; renderRanges(); return loadUsage(); }
+  if (d.range) { ui.range = d.range; renderRanges(); await loadUsage(); return ui.view === 'flows' ? loadFlows() : undefined; }
+  if (d.view) {
+    ui.view = d.view;
+    renderViews(); renderSide(); renderDetail();
+    return ui.view === 'flows' ? loadFlows() : undefined;
+  }
+  if (d.flow) { ui.flow = d.flow; renderSide(); return renderDetail(); }
+  if (d.goto) { ui.view = 'list'; ui.sel = d.goto; ui.tab = 'usage'; renderViews(); renderSide(); return renderDetail(); }
   if (d.copy) { try { await navigator.clipboard.writeText(d.copy); toast(tr('copied')); } catch { toast(d.copy); } return; }
   if (d.pane && modal?.type === 'settings') {
     modal.pane = d.pane;
@@ -611,6 +681,12 @@ document.addEventListener('click', async (e) => {
     case 'close': return closeModal();
     case 'signOut': await api('/api/auth/logout', { method: 'POST' }); return location.reload();
     case 'savePrices': return savePrices();
+    case 'copyDraft': {
+      const f = flows?.flows.find((x) => flowKey(x) === ui.flow);
+      if (!f) return;
+      try { await navigator.clipboard.writeText(f.draft.text); toast(tr('draftCopied')); } catch { toast(tr('errGeneric', { message: 'clipboard' })); }
+      return;
+    }
     case 'disable': return openDisable();
     case 'doDisable': return doDisable();
     case 'doToggle': return doToggle();
@@ -648,6 +724,7 @@ document.addEventListener('change', (e) => {
 function render() {
   document.documentElement.lang = lang;
   renderHeader();
+  renderViews();
   renderRanges();
   renderSummary();
   renderSide();

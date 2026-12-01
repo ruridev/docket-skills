@@ -6,6 +6,8 @@ import { Projects, readJson } from './store.js';
 import { scan, bodyOf } from './scan.js';
 import { UsageIndex, summarize } from './usage.js';
 import { diagnose, relations } from './checks.js';
+import { findFlows, draftSkill } from './flows.js';
+import { daysOf } from './usage.js';
 import { disableSkill, restoreSkill, disabledList, togglePreview, toggleApply, snapshotList, snapshotRestore } from './disable.js';
 import { loadPrices, validatePrices, savePrices, dollars } from './price.js';
 
@@ -90,6 +92,14 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       const items = (last || rescan()).items;
       const s = summarize({ totals: usage.totals, items, range, prices, dollars, skillUsage: readJson(claudeJson, {}).skillUsage });
       return { status: 200, body: { ...s, progress: usage.progress, pricesAsOf: prices.asOf, priced: Object.keys(prices.models).length > 0 } };
+    }
+    if (parts[0] === 'flows' && parts.length === 1 && m === 'GET') {
+      freshen();
+      const range = ['7d', '30d', '90d', 'all'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '30d';
+      const items = (last || rescan()).items;
+      const since = range === 'all' ? '' : daysOf(range, usage.totals)[0];
+      const flows = findFlows({ totals: usage.totals, items, since }).map((f) => ({ ...f, draft: draftSkill(f, items) }));
+      return { status: 200, body: { flows, range, progress: usage.progress } };
     }
     if (parts[0] === 'usage' && parts[1] === 'reindex' && m === 'POST') {
       await usage.run;

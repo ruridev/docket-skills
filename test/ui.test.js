@@ -51,7 +51,7 @@ test('every view renders, and text from files is escaped', async () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'web', 'i18n.js'), 'utf8'), ctx);
   const app = fs.readFileSync(path.join(ROOT, 'web', 'app.js'), 'utf8')
     // let the test call into the app
-    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
+    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
   vm.runInContext(app, ctx);
   const t = ctx.window.__t;
   await t.loadInventory();
@@ -87,6 +87,13 @@ test('every view renders, and text from files is escaped', async () => {
   const html = els.get('detail').innerHTML + els.get('side').innerHTML;
   assert.ok(!html.includes('<img src=x') && !html.includes('<script>alert'));
   assert.match(els.get('detail').innerHTML, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+
+  // Workflow candidates view (the fake home has no history: an empty list, no errors)
+  t.ui.view = 'flows';
+  await t.loadFlows();
+  t.renderSide(); t.renderDetail();
+  assert.match(els.get('side').innerHTML, /flowsMine|Chained by you/);
+  t.ui.view = 'list';
 
   // Dialogs
   await t.openToggle('tidy@acme');

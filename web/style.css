@@ -263,6 +263,19 @@ a.icon-btn { color: var(--muted); }
   .side { flex: none; max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--border); }
 }
 
+/* workflow candidates */
+#views { flex: none; margin-left: 8px; }
+.flow-row { align-items: flex-start; }
+.flow-row .nm { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+.flow-row .arrow { color: var(--muted); }
+div.grp { cursor: default; }
+div.grp:hover { background: var(--panel); }
+.flow-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.flow-step { height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--accent); font-family: var(--mono); font-size: 13px; }
+.flow-step:hover { border-color: var(--accent); }
+.flow-arrow { color: var(--muted); font-size: 16px; }
+.flow-arrow.known { color: var(--ok); font-weight: 700; }
+
 /* dialogs of this app */
 .toggle-dlg { max-width: 640px; }
 .projects-dlg { max-width: 760px; }

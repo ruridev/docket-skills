@@ -30,8 +30,14 @@ function textsOf(content) {
 }
 const hasToolResult = (content) => Array.isArray(content) && content.some((b) => b && b.type === 'tool_result');
 
-/** The totals kept on disk: { days: { day: { key: { human, auto, proj } } }, last: { key: { at, who } } }. */
-function emptyTotals() { return { days: {}, last: {} }; }
+/**
+ * The totals kept on disk:
+ *   days: { day: { key: { human, auto, proj } } }, last: { key: { at, who } },
+ *   seqs: { sessionId: [{ k: key, at, h }] }: the calls of a session in order; h is true when you typed
+ *         a prompt since the call before (so you chained them), false when a skill went on by itself.
+ */
+export const TOTALS_VERSION = 2;
+function emptyTotals() { return { v: TOTALS_VERSION, days: {}, last: {}, seqs: {} }; }
 
 function bucket(totals, day, key, who) {
   const d = (totals.days[day] ||= {});
@@ -77,11 +83,13 @@ export function feed(st, rec, totals) {
   }
 
   // A prompt you typed ends the stretch
-  if (typed) st.open = null;
+  if (typed) { st.open = null; st.typed = true; }
 
   if (event) {
     const day = dayOf(rec.timestamp);
-    if (day) st.pending = { key: event, day, who: whoOf(rec.entrypoint), at: rec.timestamp, proj: rec.cwd ? path.basename(rec.cwd) : '', req };
+    if (day) st.pending = { key: event, day, who: whoOf(rec.entrypoint), at: rec.timestamp, proj: rec.cwd ? path.basename(rec.cwd) : '', req, sid: rec.sessionId || '', h: !st.called || !!st.typed }; // the first call of a file has nothing before it
+    st.typed = false;
+    st.called = true;
     return;
   }
 
@@ -114,6 +122,7 @@ function settle(st, totals, key) {
   w.n += 1;
   if (p.proj) k.proj[p.proj] = (k.proj[p.proj] || 0) + 1;
   if (!totals.last[key] || totals.last[key].at < p.at) totals.last[key] = { at: p.at, who: p.who };
+  if (p.sid) ((totals.seqs ||= {})[p.sid] ||= []).push({ k: key, at: p.at, h: p.h });
   if (!st.open) st.open = { key, day: p.day, who: p.who, reqs: p.req ? [p.req] : [] };
 }
 
@@ -121,8 +130,10 @@ function settle(st, totals, key) {
 export function worthParsing(line, st) {
   if (line.includes('"name":"Skill"') || line.includes('<command-name>')) return true;
   if (st.pending) return true;
-  if (!st.open) return false;
-  return line.includes('"usage":') || (line.includes('"type":"user"') && !line.includes('"tool_use_id"'));
+  const typedLine = line.includes('"type":"user"') && !line.includes('"tool_use_id"');
+  // After a call, a typed prompt matters for the order of calls (did you chain the next one?)
+  if (!st.open) return !!st.called && typedLine;
+  return line.includes('"usage":') || typedLine;
 }
 
 function listFiles(dir) {
@@ -180,6 +191,8 @@ export class UsageIndex {
     this.totalsFile = path.join(dataDir, 'usage', 'totals.json');
     this.files = readJson(this.filesFile, {});
     this.totals = readJson(this.totalsFile, emptyTotals());
+    // Totals from an older version lack what this one keeps: read the history again
+    if (this.totals.v !== TOTALS_VERSION) { this.files = {}; this.totals = emptyTotals(); }
     this.progress = { running: false, done: 0, total: 0, at: null };
     this.run = null;
   }
