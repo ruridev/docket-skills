@@ -4,9 +4,8 @@
 //
 // A call is a Skill tool call, a slash command, or a task handed to an agent (the Agent tool). Its tokens are the usage of every response after
 // it, up to the next prompt you type in that session. A second call in the same stretch is counted
-// but its tokens stay with the first one.
-// ponytail: each file on its own, so a subagent's tokens (kept in its own file) are not added to
-// the call that started it; join files by session id if that gap matters.
+// but its tokens stay with the first one. A subagent's tokens (kept in a file of its own) go to the
+// call that held the stretch when it was started, found through the subagent's .meta.json.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,7 +40,7 @@ const hasToolResult = (content) => Array.isArray(content) && content.some((b) =>
  *   marks: { sessionId: [{ at, m }] }: progress lines a workflow skill writes ("step 2.1", "verdict 2 PASS"…)
  *   sess:  { sessionId: { file, cwd, branch, who } }: where a session with calls ran (folder name only)
  */
-export const TOTALS_VERSION = 5;
+export const TOTALS_VERSION = 6;
 function emptyTotals() { return { v: TOTALS_VERSION, days: {}, last: {}, seqs: {}, marks: {}, sess: {} }; }
 // A progress line is a line of its own: a mention inside a sentence (explaining them, say) is not one
 const MARK_RE = /^[ \t]*\[docket-(step|round|verdict|done) ([^\]\n]{1,40})\][ \t]*$/gm;
@@ -90,6 +89,9 @@ export function feed(st, rec, totals) {
     return null;
   })();
   const typed = rec.type === 'user' && !rec.isMeta && !rec.isSidechain && !hasToolResult(content);
+  // Tasks handed to subagents: their files are read later and give their tokens to this stretch's call
+  const spawns = rec.type === 'assistant' && Array.isArray(content)
+    ? content.filter((b) => b && b.type === 'tool_use' && (b.name === 'Agent' || b.name === 'Task') && b.id).map((b) => String(b.id)) : [];
 
   // A pending call is settled by the meta line naming its skill folder. Lines in between (its tool
   // result, other tools of the same response) wait; a new response, prompt or call settles it by name.
@@ -116,9 +118,10 @@ export function feed(st, rec, totals) {
     }
   }
 
+  if (st.open) noteSpawns(totals, spawns, st.open);
   if (event) {
     const day = dayOf(rec.timestamp);
-    if (day) st.pending = { key: event, day, who: whoOf(rec.entrypoint), at: rec.timestamp, proj: rec.cwd ? path.basename(rec.cwd) : '', req, sid: rec.sessionId || '', h: !st.called || !!st.typed }; // the first call of a file has nothing before it
+    if (day) st.pending = { key: event, day, who: whoOf(rec.entrypoint), at: rec.timestamp, proj: rec.cwd ? path.basename(rec.cwd) : '', req, sid: rec.sessionId || '', h: !st.called || !!st.typed, spawns: st.open ? [] : spawns }; // the first call of a file has nothing before it
     noteSession(totals, rec, st);
     st.typed = false;
     st.called = true;
@@ -181,6 +184,24 @@ function settle(st, totals, key) {
   if (p.sid) ((totals.seqs ||= {})[p.sid] ||= []).push({ k: key, at: p.at, h: p.h });
   // sid and at: which session is inside a call right now, since when (for the live view)
   if (!st.open) { st.open = { key, day: p.day, who: p.who, reqs: p.req ? [p.req] : [], sid: p.sid, at: p.at }; st.reads = []; }
+  noteSpawns(totals, p.spawns || [], st.open);
+}
+
+// ponytail: an entry whose subagent file never shows up stays; prune by day if this grows
+function noteSpawns(totals, ids, open) {
+  for (const id of ids) (totals.spawn ||= {})[id] = { key: open.key, day: open.day, who: open.who, sid: open.sid, at: open.at };
+}
+
+const SUBAGENT = `${path.sep}subagents${path.sep}`;
+// A subagent's file, read for the first time: its stretch belongs to the call that started it
+function adopt(file, st, totals) {
+  st.adopted = true;
+  const id = readJson(file.replace(/\.jsonl$/, '.meta.json'), {}).toolUseId;
+  const owner = id && totals.spawn?.[id];
+  if (!owner) return;
+  delete totals.spawn[id];
+  st.open = { ...owner, reqs: [] };
+  st.called = true; // calls inside it were not typed by you
 }
 
 // Most lines are tool output and replies. Only these can matter, so the rest skip JSON.parse.
@@ -205,7 +226,8 @@ function listFiles(dir) {
     }
   };
   walk(dir);
-  return out;
+  // Subagents after the sessions that started them
+  return out.sort((a, b) => a.includes(SUBAGENT) - b.includes(SUBAGENT));
 }
 
 /** Reads the new part of one file, from st.offset to its last complete line. */
@@ -273,6 +295,7 @@ export class UsageIndex {
         try { stat = fs.statSync(file); } catch { this.progress.done++; continue; }
         const st = (this.files[file] ||= { offset: 0, open: null, pending: null });
         st.file = file;
+        if (!st.adopted && file.includes(SUBAGENT)) adopt(file, st, this.totals);
         if (stat.size !== st.offset) {
           try { await readFrom(file, st, this.totals); } catch (e) { console.warn(`Could not read a session file: ${e.code || e.message}`); }
           if (++sinceSave >= 200) { this.save(); sinceSave = 0; }

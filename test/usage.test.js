@@ -214,3 +214,41 @@ test('a skill that reads another skill\'s SKILL.md to follow it calls it: in the
   assert.ok(worthParsing(JSON.stringify(recs[5]), { open: {} }));
   assert.ok(!worthParsing(JSON.stringify(recs[5]), { open: null, called: false }));
 });
+
+test('a subagent\'s tokens go to the call that started it; calls inside it are counted without tokens', async () => {
+  const claudeDir = tmpDir('claude');
+  const dataDir = tmpDir('data');
+  const dir = path.join(claudeDir, 'projects', '-tmp-work-shop');
+  const lines = (rs) => rs.map((r) => JSON.stringify(r)).join('\n') + '\n';
+  const spawn = (id, req, type, e = {}) => ({ ...base, ...e, type: 'assistant', requestId: req, message: { model: 'm-1', usage: usage(1), content: [{ type: 'tool_use', id, name: 'Agent', input: { ...(type ? { subagent_type: type } : {}), prompt: 'look' } }] } });
+  const sub = (sid, name, toolUseId, recs) => {
+    const d = path.join(dir, sid, 'subagents');
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, `${name}.jsonl`), lines(recs.map((r) => ({ ...r, isSidechain: true, sessionId: sid }))));
+    if (toolUseId) fs.writeFileSync(path.join(d, `${name}.meta.json`), JSON.stringify({ agentType: 'general-purpose', toolUseId }));
+  };
+  fs.mkdirSync(dir, { recursive: true });
+  // A skill hands two tasks to subagents (one with a type, one without)
+  fs.writeFileSync(path.join(dir, 's1.jsonl'), lines([
+    typed('review'), skillCall('review', 'r0'), toolResult(), baseDir('/k/review'), reply('r1', 1),
+    spawn('toolu_A', 'r2', 'general-purpose'), spawn('toolu_B', 'r3', null), reply('r4', 1),
+  ]));
+  sub('s1', 'agent-a', 'toolu_A', [typed('look'), reply('x1', 100), skillCall('lint', 'x2'), toolResult(), baseDir('/k/lint'), reply('x3', 50)]);
+  sub('s1', 'agent-b', 'toolu_B', [typed('look'), reply('y1', 10)]);
+  sub('s1', 'agent-c', null, [typed('look'), reply('z1', 1000)]); // nothing ties it to a call: left out
+  // An agent handed a task right after a prompt takes its subagent's tokens itself
+  fs.writeFileSync(path.join(dir, 's2.jsonl'), lines([typed('explore', { sessionId: 's2' }), spawn('toolu_C', 'q1', 'Explore', { sessionId: 's2' }), reply('q2', 1, { sessionId: 's2' })]));
+  sub('s2', 'agent-d', 'toolu_C', [typed('look'), reply('w1', 7)]);
+
+  const ix = new UsageIndex({ claudeDir, dataDir });
+  await ix.update();
+  const d = day(ix.totals);
+  assert.equal(d['dir:/k/review'].human.tok['m-1'].in, 1 + 1 + 1 + 100 + 50 + 10); // r1, the untyped Agent call's own response, r4, then the subagents
+  assert.equal(d['dir:/k/lint'].human.n, 1);
+  assert.deepEqual(d['dir:/k/lint'].human.tok, {});
+  assert.equal(d['agent:general-purpose'].human.n, 1);
+  assert.equal(d['agent:Explore'].human.tok['m-1'].in, 1 + 7);
+  assert.ok(!Object.values(d).some((k) => k.human.tok['m-1']?.in >= 1000));
+  // A call inside a subagent is not one you typed: it does not start a run
+  assert.deepEqual(ix.totals.seqs.s1.map((c) => [c.k, c.h]), [['dir:/k/review', true], ['agent:general-purpose', false], ['dir:/k/lint', false]]);
+});
