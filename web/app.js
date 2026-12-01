@@ -25,7 +25,8 @@ const ui = {
   peek: null, // { id, tab }: an item shown in the side panel
   wf: null, // the workflow being edited: { id (null when new), draft, location, preview, measure }
   wfTab: 'edit', // for a saved workflow: 'runs' | 'measure' | 'edit'
-  sel: '', tab: 'usage', range: '30d',
+  sel: '', range: '30d', // sel '' shows the skill map
+  folds: new Set(), // folded sections left open, kept across redraws
   q: '', kind: 'all', showOff: false, sort: 'calls',
   open: loadJson('docket-skills-open', { user: true }), more: {},
 };
@@ -149,6 +150,23 @@ function openSettings() {
 
 // ---------- inventory helpers ----------
 const KINDS = ['skill', 'agent', 'command', 'hook', 'mcp', 'doc'];
+const svg = (d, size = 14) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const SUM_ICON = {
+  calls: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+  tok: svg('<circle cx="12" cy="12" r="8"/><path d="M9 12h6"/>'),
+  usd: svg('<path d="M12 3v18M16 7h-6a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6H8"/>'),
+  unused: svg('<circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/>'),
+  checks: svg('<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>'),
+};
+const KIND_ICON = {
+  skill: svg('<path d="M4 6h16M4 12h10M4 18h7"/>'),
+  agent: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
+  command: svg('<path d="M5 7l5 5-5 5M12 19h7"/>'),
+  hook: svg('<path d="M18 4v7a6 6 0 0 1-12 0V9"/><path d="M3 12l3-3 3 3"/>'),
+  mcp: svg('<rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/>'),
+  doc: svg('<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/>'),
+};
+const kindIcon = (kind) => `<span class="ki" title="${esc(tr(`k_${kind}`))}">${KIND_ICON[kind] || ''}</span>`;
 const RANGES = ['7d', '30d', '90d', 'all'];
 const TOP = 10;
 const fmtN = (n) => (n == null ? '' : Number(n).toLocaleString(lang));
@@ -197,10 +215,13 @@ function badgeOf(it) {
   // "shared through a link" needs no badge of its own: the link badge says it
   const ds = diagsOf(it).filter((d) => d.code !== 'skill-shared');
   const worst = ds.find((d) => d.level === 'err') || ds.find((d) => d.level === 'warn') || ds.find((d) => d.level === 'info');
-  const link = it.real ? `<span class="badge link" data-tip="${esc(`\u2192 ${it.real}`)}">${esc(tr('b_link'))}</span>` : '';
+  const link = it.real ? `<span class="mark link" data-tip="${esc(`${tr('b_link')} \u2192 ${it.real}`)}" aria-label="${esc(tr('b_link'))}">${svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', 12)}</span>` : '';
   if (isOff(it)) return `<span class="badge">${esc(tr('off'))}</span>${link}`;
-  return (worst ? `<span class="badge ${worst.level}" data-tip="${esc(diagText(worst))}">${esc(tr(`b_${worst.code}`))}</span>` : '') + link;
+  // A coloured dot; the check's name and sentence are in the tooltip
+  return (worst ? `<span class="dot ${worst.level}" data-tip="${esc(`${tr(`b_${worst.code}`)}: ${diagText(worst)}`)}" aria-label="${esc(tr(`b_${worst.code}`))}"></span>` : '') + link;
 }
+// Calls as a short bar, scaled to the most-called item in the list; the number is the tooltip
+const callBar = (st, max) => (st ? `<span class="cbar" data-tip="${esc(`${tr('calls')} ${fmtN(st.n)}`)}"><i style="width:${max ? Math.max(st.n ? 4 : 0, (st.n / max) * 100) : 0}%"></i></span>` : '');
 
 // The sentence a check shows in the detail view
 const diagText = (d) => tr(`d_${d.code}`, { ...d.args, content: d.args?.content ? tr(d.args.content === 'same' ? 'contentSame' : 'contentDiffers') : '' });
@@ -237,24 +258,32 @@ function renderSide() {
     const alert = found.some((f) => f.d.level === 'err') ? 'err' : found.length ? 'warn' : '';
     const alertTip = alertText(found);
     if (searching && !rows.length && !events.length) return '';
+    const max = Math.max(0, ...rows.map((it) => statOf(it)?.n || 0));
     return `<section class="grp-wrap" aria-label="${esc(g.label)}"><button class="grp" type="button" data-group="${esc(g.key)}" aria-expanded="${open}">${chev}<span class="grow">${esc(g.label)}</span><span class="n">${fmtN(total)}${events.length ? ` · hook ${fmtN(hooks.length)}` : ''}</span>${alert ? `<span class="badge ${alert}" data-tip="${esc(alertTip)}" aria-label="${esc(alertTip)}">!</span>` : ''}</button>
       ${open ? `<div class="grp-body">
         ${shown.map((it) => {
           const st = statOf(it);
-          return `<button class="row-btn${ui.sel === it.id ? ' on' : ''}${isOff(it) ? ' off' : ''}" type="button" data-sel="${it.id}"><span class="k">${esc(tr(`k_${it.kind}`))}</span><span class="nm" title="${esc(it.invoke || it.name)}">${esc(it.name)}</span>${badgeOf(it)}<span class="c">${st ? fmtN(st.n) : ''}</span></button>`;
+          return `<button class="row-btn${ui.sel === it.id ? ' on' : ''}${isOff(it) ? ' off' : ''}${st && !st.n ? ' idle' : ''}" type="button" data-sel="${it.id}">${kindIcon(it.kind)}<span class="nm" title="${esc(it.invoke || it.name)}">${esc(it.name)}</span>${badgeOf(it)}${callBar(st, max)}</button>`;
         }).join('')}
         ${!searching && rows.length > TOP ? `<button class="more" type="button" data-more="${esc(g.key)}">${esc(ui.more[g.key] ? tr('showTop', { n: TOP }) : tr('showRest', { n: rows.length - TOP }))}</button>` : ''}
-        ${events.length ? `<div class="hook-sec"><div class="sub">${esc(tr('hookEvents'))}</div>${events.map(({ ev, n }) => `<button class="row-btn${ui.sel === `hook:${ev}` ? ' on' : ''}" type="button" data-sel="hook:${esc(ev)}"><span class="k">hook</span><span class="nm">${esc(ev)}</span><span class="c">${esc(tr('nHooks', { n }))}</span></button>`).join('')}</div>` : ''}
+        ${events.length ? `<div class="hook-sec"><div class="sub">${esc(tr('hookEvents'))}</div>${events.map(({ ev, n }) => `<button class="row-btn${ui.sel === `hook:${ev}` ? ' on' : ''}" type="button" data-sel="hook:${esc(ev)}">${kindIcon('hook')}<span class="nm">${esc(ev)}</span><span class="c">${esc(tr('nHooks', { n }))}</span></button>`).join('')}</div>` : ''}
       </div>` : ''}</section>`;
   }).join('');
   // Redrawing replaces the list: keep where it was scrolled to
   const scrolled = side.querySelector?.('.side-list')?.scrollTop || 0;
+  // Kind, sort and "show off" live in a pop-up; it stays open across redraws
+  const fltOpen = side.querySelector?.('details.flt')?.open;
+  const filtered = ui.kind !== 'all' || ui.showOff || ui.sort !== 'calls';
   side.innerHTML = `<div class="side-tools">
-      <input type="search" id="q" placeholder="${esc(tr('search'))}" aria-label="${esc(tr('search'))}" value="${esc(ui.q)}">
-      <div class="kinds" role="group" aria-label="${esc(tr('kind'))}">${['all', ...KINDS].map((k) => `<button type="button" class="kind-chip${ui.kind === k ? ' on' : ''}" data-kind="${k}" aria-pressed="${ui.kind === k}">${esc(k === 'all' ? tr('all') : tr(`k_${k}`))} ${fmtN(kindCount(k))}</button>`).join('')}</div>
-      <div class="row">
-        <label><input type="checkbox" id="showOff"${ui.showOff ? ' checked' : ''}>${esc(tr('showOff'))}</label>
-        <span class="sort">${esc(tr('sort'))} ${pickOne('sort', opts(['calls', 'cost', 'last', 'name'], (v) => tr(`s_${v}`)), ui.sort, 'data-pick="sort"', tr('sort'))}</span>
+      <div class="search-row">
+        <input type="search" id="q" placeholder="${esc(tr('search'))}" aria-label="${esc(tr('search'))}" value="${esc(ui.q)}">
+        <details class="flt"${fltOpen ? ' open' : ''}><summary class="btn btn-sm${filtered ? ' on' : ''}">${esc(tr('filter'))}${ui.kind !== 'all' ? ` · ${esc(tr(`k_${ui.kind}`))}` : ''}</summary><div class="flt-pop">
+          <div class="kinds" role="group" aria-label="${esc(tr('kind'))}">${['all', ...KINDS].map((k) => `<button type="button" class="kind-chip${ui.kind === k ? ' on' : ''}" data-kind="${k}" aria-pressed="${ui.kind === k}">${esc(k === 'all' ? tr('all') : tr(`k_${k}`))} ${fmtN(kindCount(k))}</button>`).join('')}</div>
+          <div class="row">
+            <label><input type="checkbox" id="showOff"${ui.showOff ? ' checked' : ''}>${esc(tr('showOff'))}</label>
+            <span class="sort">${esc(tr('sort'))} ${pickOne('sort', opts(['calls', 'cost', 'last', 'name'], (v) => tr(`s_${v}`)), ui.sort, 'data-pick="sort"', tr('sort'))}</span>
+          </div></div></details>
+        <button class="icon-btn${ui.sel ? '' : ' on'}" type="button" data-act="showMap" data-tip="${esc(tr('skillMap'))}" aria-label="${esc(tr('skillMap'))}">${svg('<rect x="3" y="3" width="10" height="10" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="15" y="11" width="6" height="10" rx="1"/><rect x="3" y="15" width="10" height="6" rx="1"/>', 16)}</button>
       </div>
     </div>
     <nav class="side-list" aria-label="${esc(tr('inventory'))}">${groups || `<div class="side-empty">${esc(tr('noMatch'))}</div>`}</nav>`;
@@ -271,33 +300,89 @@ function renderDetail() {
   if (!inv) { box.innerHTML = ''; return; }
   if (ui.sel.startsWith('hook:')) return renderHookEvent(box, ui.sel.slice(5));
   const it = byId(ui.sel);
-  if (!it) { box.innerHTML = `<div class="empty-d">${esc(tr('pickOne'))}</div>`; return; }
-  ui.tab = tabFor(it, ui.tab);
-  box.innerHTML = itemHtml(it, ui.tab, 'main');
-  if (ui.tab === 'content' && !bodies.has(it.id)) loadBody(it.id);
+  if (!it) { box.innerHTML = mapHtml(); return; }
+  box.innerHTML = itemHtml(it, 'main');
+  if (it.kind !== 'mcp' && !bodies.has(it.id)) loadBody(it.id);
 }
 
-const tabsOf = (it) => (it.kind === 'mcp' ? [] : it.kind === 'doc' ? ['content', 'rel'] : ['usage', 'content', 'rel']);
-const tabFor = (it, tab) => (tabsOf(it).includes(tab) ? tab : tabsOf(it)[0]);
+// ---------- skill map: shown while nothing is picked ----------
+// Split the list in two by weight, along the longer side, until each part is one item.
+// Worked out in a 160 x 100 box and drawn in %, so it needs no measuring and follows the window.
+const MAP_W = 160, MAP_H = 100, MAP_LBL = 7;
+function layOut(items, x, y, w, h, out) {
+  if (!items.length) return;
+  if (items.length === 1) { out.push({ ...items[0], x, y, w, h }); return; }
+  const total = items.reduce((a, i) => a + i.v, 0);
+  let acc = items[0].v, k = 1;
+  while (k < items.length - 1 && acc + items[k].v <= total / 2) acc += items[k++].v;
+  const f = acc / total;
+  if (w >= h) { layOut(items.slice(0, k), x, y, w * f, h, out); layOut(items.slice(k), x + w * f, y, w * (1 - f), h, out); }
+  else { layOut(items.slice(0, k), x, y, w, h * f, out); layOut(items.slice(k), x, y + h * f, w, h * (1 - f), out); }
+}
+const pct = (v, of) => `${((v / of) * 100).toFixed(3)}%`;
+const box4 = (r) => `left:${pct(r.x, MAP_W)};top:${pct(r.y, MAP_H)};width:${pct(r.w, MAP_W)};height:${pct(r.h, MAP_H)}`;
+function mapHtml() {
+  const used = (it) => ['skill', 'agent', 'command'].includes(it.kind) && matches(it);
+  const groups = groupsOf().map((g) => ({ g, items: g.items.filter(used).map((it) => ({ it, n: statOf(it)?.n || 0 })) })).filter((x) => x.items.length);
+  const total = groups.reduce((a, x) => a + x.items.reduce((b, i) => b + i.n, 0), 0);
+  // Unused items still get a small tile, so they can be seen (and picked)
+  const floor = Math.max(1, total * 0.002);
+  for (const x of groups) {
+    for (const i of x.items) i.v = Math.max(i.n, floor);
+    x.items.sort((a, b) => b.v - a.v);
+    x.v = x.items.reduce((a, i) => a + i.v, 0);
+  }
+  groups.sort((a, b) => b.v - a.v);
+  const placed = [];
+  layOut(groups, 0, 0, MAP_W, MAP_H, placed);
+  const srcOf = (g) => (g.key === 'user' ? 'user' : g.key === 'plugin' ? 'plugin' : 'project');
+  let tiles = '';
+  for (const G of placed) {
+    tiles += `<div class="tm-lbl" style="${box4({ ...G, h: MAP_LBL })}">${esc(G.g.label)}</div>`;
+    const cells = [];
+    layOut(G.items, G.x, G.y + MAP_LBL, G.w, G.h - MAP_LBL, cells);
+    for (const c of cells) {
+      const ds = diagsOf(c.it).filter((d) => d.level === 'err' || d.level === 'warn');
+      const lvl = ds.some((d) => d.level === 'err') ? 'err' : ds.length ? 'warn' : '';
+      const name = c.it.invoke || c.it.name;
+      tiles += `<button class="tile src-${srcOf(G.g)}${c.n ? '' : ' idle'}${isOff(c.it) ? ' off' : ''}" type="button" style="${box4(c)}" title="${esc(`${name} · ${tr('calls')} ${fmtN(c.n)}${ds.length ? `\n${ds.map(diagText).join('\n')}` : ''}`)}" data-sel="${c.it.id}">${lvl ? `<span class="dot ${lvl}"></span>` : ''}<span class="t-n">${esc(c.it.name)}</span><span class="t-c">${c.n ? fmtN(c.n) : ''}</span></button>`;
+    }
+  }
+  const legend = [['user', tr('srcUser')], ['plugin', tr('gPlugins')], ['project', tr('gProjects')]].map(([k, l]) => `<span><i class="src-${k}"></i>${esc(l)}</span>`).join('')
+    + `<span><i class="idle"></i>${esc(tr('unusedShort'))}</span><span><i class="dot err"></i>${esc(tr('checks'))}</span>`;
+  return `<div class="map">
+    <div class="map-head"><h1>${esc(tr('skillMap'))}</h1><span class="mark" data-tip="${esc(tr('mapHelp', { range: tr(`r_${ui.range}`) }))}">${INFO_ICON}</span><span class="grow"></span><div class="legend">${legend}</div></div>
+    ${placed.length ? `<div class="tm">${tiles}</div>` : `<div class="empty-d">${esc(tr('noMatch'))}</div>`}
+  </div>`;
+}
 
-// One item: header, checks and tabs. where is 'main' (the detail pane) or 'peek' (the side panel,
-// which has no switch-off buttons: those need the item open in the list).
-function itemHtml(it, tab, where) {
+// One item on one page: header, checks, usage, links, then folded details.
+// where is 'main' (the detail pane) or 'peek' (the side panel, which has no switch-off buttons:
+// those need the item open in the list).
+const INFO_ICON = svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>');
+const COPY_ICON = svg('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', 16);
+function fold(key, title, body) {
+  return `<details class="fold" data-fold="${key}"${ui.folds.has(key) ? ' open' : ''}><summary>${esc(title)}</summary><div class="fold-body">${body}</div></details>`;
+}
+function itemHtml(it, where) {
   const src = it.source === 'user' ? tr('srcUser') : it.source === 'plugin' ? tr('srcPlugin', { name: it.ownerLabel }) : tr('srcProject', { name: it.ownerLabel });
-  const tabs = tabsOf(it);
-  return `<div class="d-head">
+  const links = [it.real ? `→ ${it.real}` : '', it.alsoIn?.length ? tr('alsoIn', { names: it.alsoIn.join(', ') }) : ''].filter(Boolean).join('\n');
+  const head = `<div class="d-head">
       <div class="d-title">
-        <div class="line"><h1>${esc(it.invoke && it.invoke !== it.name ? it.invoke : it.name)}</h1><span class="tag">${esc(tr(`k_${it.kind}`))}</span><span class="tag">${esc(src)}</span>${isOff(it) ? `<span class="tag">${esc(tr('off'))}</span>` : ''}${it.source === 'plugin' && inv.plugins.find((p) => p.key === it.owner)?.blocklisted ? `<span class="tag">${esc(tr('blocklisted'))}</span>` : ''}</div>
-        <div class="path">${esc(it.path)}</div>
-        ${it.real ? `<div class="path"><span class="badge link">${esc(tr('b_link'))}</span> \u2192 ${esc(it.real)}</div>` : ''}
-        ${it.alsoIn?.length ? `<div class="path"><span class="badge link">${esc(tr('b_link'))}</span> ${esc(tr('alsoIn', { names: it.alsoIn.join(', ') }))}</div>` : ''}
-        ${it.description ? `<p>${esc(it.description)}</p>` : ''}
+        <div class="line"><h1>${esc(it.invoke && it.invoke !== it.name ? it.invoke : it.name)}</h1><span class="tag">${esc(tr(`k_${it.kind}`))}</span><span class="tag">${esc(src)}</span>${isOff(it) ? `<span class="tag">${esc(tr('off'))}</span>` : ''}${it.source === 'plugin' && inv.plugins.find((p) => p.key === it.owner)?.blocklisted ? `<span class="tag">${esc(tr('blocklisted'))}</span>` : ''}${links ? `<span class="badge link" data-tip="${esc(links)}">${esc(tr('b_link'))}</span>` : ''}
+          <button class="icon-btn" type="button" data-copy="${esc(it.path)}" data-tip="${esc(`${tr('copyPath')}\n${it.path}`)}" aria-label="${esc(tr('copyPath'))}">${COPY_ICON}</button></div>
+        ${it.description ? `<p class="desc" title="${esc(it.description)}">${esc(it.description)}</p>` : ''}
       </div>
       ${where === 'main' ? `<div class="d-act">${actionHtml(it)}</div>` : ''}
     </div>
-    ${diagsOf(it).map((d) => `<div class="notice ${d.level}"><code>${esc(d.code)}</code><span>${esc(diagText(d))}</span></div>`).join('')}
-    ${it.kind === 'mcp' ? mcpHtml(it) : `<nav class="tabs" aria-label="${esc(tr('tabs'))}">${tabs.map((t) => `<button type="button" class="${tab === t ? 'on' : ''}" data-tab="${t}" data-where="${where}" aria-pressed="${tab === t}">${esc(tr(`t_${t}`))}</button>`).join('')}</nav>
-    <div class="tab-body">${tab === 'usage' ? usageHtml(it) : tab === 'rel' ? relHtml(it) : contentHtml(it)}</div>`}`;
+    ${diagsOf(it).map((d) => `<div class="notice ${d.level}"><span class="dot ${d.level}"></span><span>${esc(diagText(d))}</span></div>`).join('')}`;
+  if (it.kind === 'mcp') return head + mcpHtml(it);
+  const usageKind = it.kind !== 'doc';
+  return head
+    + (usageKind ? usageHtml(it) : '')
+    + `<div class="cols">${relHtml(it)}${usageKind ? projHtml(it) : ''}</div>`
+    + (usageKind ? fold('models', tr('byModel'), modelsHtml(it)) : '')
+    + fold('content', tr('t_content'), contentHtml(it));
 }
 
 // ---------- dropdown (copied from docket-gits' multiSelect, in a pick-one form) ----------
@@ -319,7 +404,7 @@ const opts = (values, text = (v) => v) => values.map((v) => ({ value: v, text: t
 
 // ---------- side panel: an item's detail next to the current screen ----------
 function openPeek(id) {
-  ui.peek = { id, tab: ui.peek?.tab || 'usage' };
+  ui.peek = { id };
   renderPeek();
   if (ui.view === 'flows') renderDetail(); // mark the chosen step
 }
@@ -332,13 +417,12 @@ function renderPeek() {
   const box = $('#peek');
   const it = ui.peek && byId(ui.peek.id);
   if (!it) { box.hidden = true; box.innerHTML = ''; return; }
-  ui.peek.tab = tabFor(it, ui.peek.tab);
   box.hidden = false;
   box.innerHTML = `<div class="peek-bar">
       <button class="btn btn-sm" type="button" data-act="peekToList">${esc(tr('openInList'))}</button><span class="grow"></span>
       <button class="icon-btn" type="button" data-act="closePeek" aria-label="${esc(tr('close'))}" title="${esc(tr('close'))}">${closeIcon}</button></div>
-    <div class="peek-body">${itemHtml(it, ui.peek.tab, 'peek')}</div>`;
-  if (ui.peek.tab === 'content' && !bodies.has(it.id)) loadBody(it.id);
+    <div class="peek-body">${itemHtml(it, 'peek')}</div>`;
+  if (it.kind !== 'mcp' && !bodies.has(it.id)) loadBody(it.id);
 }
 
 function contentHtml(it) {
@@ -351,8 +435,8 @@ function contentHtml(it) {
 async function loadBody(id) {
   const r = await api(`/api/items/${encodeURIComponent(id)}`);
   bodies.set(id, r.ok ? r.data.body : '');
-  if (ui.sel === id && ui.tab === 'content') renderDetail();
-  if (ui.peek?.id === id && ui.peek.tab === 'content') renderPeek();
+  if (ui.view === 'list' && ui.sel === id) renderDetail();
+  if (ui.peek?.id === id) renderPeek();
 }
 
 function mcpHtml(it) {
@@ -393,27 +477,36 @@ function usageHtml(it) {
   const per = u.n ? fmtTok(Math.round(u.tok / u.n)) : '—';
   const series = u.series || [];
   const max = Math.max(1, ...series.map((b) => b.h + b.a));
-  const mid = usage.first && usage.last ? new Date((Date.parse(usage.first) + Date.parse(usage.last)) / 2).toISOString() : '';
-  const kpi = (l, v, sub) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div><div class="s">${esc(sub)}</div></div>`;
-  const projMax = Math.max(1, ...u.proj.map((p) => p.n));
-  return `<div class="kpis">
-      ${kpi(tr('kCalls', { range: tr(`r_${ui.range}`) }), fmtN(u.n), tr('humanAuto', { h: fmtN(u.human), a: fmtN(u.auto) }))}
-      ${kpi(tr('kTokens'), fmtTok(u.tok), tr('perCall', { n: per }))}
-      ${kpi(tr('kCost'), fmtUsd(u.usd), usage.priced ? (u.unpriced ? tr('partlyPriced') : tr('estimate')) : tr('noPrices'))}
-      ${kpi(tr('kAllTime'), u.allTime == null ? '—' : fmtN(u.allTime), tr('allTimeNote'))}
-      ${kpi(tr('kLast'), u.last ? fmtDay(u.last.at) : '—', u.last ? whoLabel(u.last.who) : tr('never'))}
-    </div>
-    <section class="panel">
-      <div class="legend"><h3>${esc(usage.step === 7 ? tr('weeklyCalls') : tr('dailyCalls'))}</h3><span><i class="c-human"></i>${esc(tr('who_human'))}</span><span><i class="c-auto"></i>${esc(tr('who_auto'))}</span></div>
-      <div class="bars" role="img" aria-label="${esc(tr('humanAuto', { h: u.human, a: u.auto }))}">${(series.length ? series : Array.from({ length: 30 }, () => ({ h: 0, a: 0 }))).map((b) => `<div class="col" title="${b.h + b.a}"><i class="c-auto" style="height:${(b.a / max) * 100}%"></i><i class="c-human" style="height:${(b.h / max) * 100}%"></i></div>`).join('')}</div>
-      <div class="axis"><span>${esc(fmtDay(usage.first))}</span><span>${esc(fmtDay(mid))}</span><span>${esc(fmtDay(usage.last))}</span></div>
-    </section>
-    <div class="cols">
-      <section class="panel"><h3>${esc(tr('byProject'))}</h3>${u.proj.length ? u.proj.map((p) => `<div class="hbar"><span class="nm" title="${esc(p.name)}">${esc(p.name)}</span><span class="track"><i style="width:${(p.n / projMax) * 100}%"></i></span><span class="c">${fmtN(p.n)}</span></div>`).join('') : '<span class="muted small">—</span>'}</section>
-      <section class="panel" style="flex-grow:2"><h3>${esc(tr('byModel'))}</h3>${u.models.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(tr('model'))}</th><th>${esc(tr('tIn'))}</th><th>${esc(tr('tOut'))}</th><th>${esc(tr('tCw'))}</th><th>${esc(tr('tCr'))}</th><th>${esc(tr('kCost'))}</th></tr></thead><tbody>
-        ${u.models.map((m) => `<tr><td>${esc(m.model)}</td><td>${fmtTok(m.in)}</td><td>${fmtTok(m.out)}</td><td>${fmtTok(m.cw5 + m.cw1)}</td><td>${fmtTok(m.cr)}</td><td>${fmtUsd(m.usd)}</td></tr>`).join('')}
-      </tbody></table></div>` : '<span class="muted small">—</span>'}</section>
-    </div>`;
+  // Big numbers; what used to be written under each one is its tooltip
+  const big = (v, label, tip) => `<div class="big-n" data-tip="${esc(tip)}"><strong>${esc(v)}</strong><span>${esc(label)}</span></div>`;
+  const callsTip = [tr('humanAuto', { h: fmtN(u.human), a: fmtN(u.auto) }), `${tr('kAllTime')}: ${u.allTime == null ? '—' : fmtN(u.allTime)}`, `${tr('kLast')}: ${u.last ? `${fmtDay(u.last.at)} (${whoLabel(u.last.who)})` : tr('never')}`].join('\n');
+  const costTip = usage.priced ? (u.unpriced ? tr('partlyPriced') : usage.pricesAsOf ? tr('priceAsOf', { d: usage.pricesAsOf }) : tr('estimate')) : tr('noPrices');
+  const range = `${fmtDay(usage.first)} – ${fmtDay(usage.last)}`;
+  return `<section class="usage-row">
+      ${big(fmtN(u.n), tr('kCalls', { range: tr(`r_${ui.range}`) }), callsTip)}
+      ${big(fmtTok(u.tok), tr('kTokens'), tr('perCall', { n: per }))}
+      ${big(fmtUsd(u.usd), tr('kCost'), costTip)}
+      <div class="usage-chart">
+        <div class="bars" role="img" data-tip="${esc(`${usage.step === 7 ? tr('weeklyCalls') : tr('dailyCalls')}\n${range}`)}" aria-label="${esc(tr('humanAuto', { h: u.human, a: u.auto }))}">${(series.length ? series : Array.from({ length: 30 }, () => ({ h: 0, a: 0 }))).map((b) => `<div class="col" title="${b.h + b.a}"><i class="c-auto" style="height:${(b.a / max) * 100}%"></i><i class="c-human" style="height:${(b.h / max) * 100}%"></i></div>`).join('')}</div>
+        <div class="legend"><span><i class="c-human"></i>${esc(tr('who_human'))}</span><span><i class="c-auto"></i>${esc(tr('who_auto'))}</span></div>
+      </div>
+    </section>`;
+}
+
+// Calls by project: the top five as bars
+function projHtml(it) {
+  const proj = statOf(it)?.proj || [];
+  const max = Math.max(1, ...proj.map((p) => p.n));
+  const top = proj.slice(0, 5);
+  const rest = proj.slice(5).reduce((a, p) => a + p.n, 0);
+  return `<section class="panel"><h3>${esc(tr('byProject'))}</h3>${top.length ? top.map((p) => `<div class="hbar"><span class="nm" title="${esc(p.name)}">${esc(p.name)}</span><span class="track"><i style="width:${(p.n / max) * 100}%"></i></span><span class="c">${fmtN(p.n)}</span></div>`).join('') + (rest ? `<div class="small muted">+${fmtN(rest)}</div>` : '') : '<span class="muted small">—</span>'}</section>`;
+}
+
+function modelsHtml(it) {
+  const models = statOf(it)?.models || [];
+  return models.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(tr('model'))}</th><th>${esc(tr('tIn'))}</th><th>${esc(tr('tOut'))}</th><th>${esc(tr('tCw'))}</th><th>${esc(tr('tCr'))}</th><th>${esc(tr('kCost'))}</th></tr></thead><tbody>
+    ${models.map((m) => `<tr><td>${esc(m.model)}</td><td>${fmtTok(m.in)}</td><td>${fmtTok(m.out)}</td><td>${fmtTok(m.cw5 + m.cw1)}</td><td>${fmtTok(m.cr)}</td><td>${fmtUsd(m.usd)}</td></tr>`).join('')}
+  </tbody></table></div>` : '<span class="muted small">—</span>';
 }
 
 // ---------- workflow candidates ----------
@@ -816,40 +909,52 @@ async function loadUsage() {
   if (r.ok) usage = r.data;
   renderSummary();
   renderSide();
-  if (ui.tab === 'usage') renderDetail();
+  if (ui.view === 'list') renderDetail();
+  if (ui.peek) renderPeek();
   // While the history is being read, check again soon
   if (usage?.progress?.running) usageTimer = setTimeout(loadUsage, 1500);
 }
 
 // ---------- links ----------
 // A linked item opens in the side panel, so the item you were looking at stays
+// Links as a small graph: what mentions this on the left, what this mentions on the right.
+// A node opens in the side panel, so the item you were looking at stays.
+const REL_CAP = 6, REL_ROW = 36;
 function relHtml(it) {
-  const outIds = inv.refs?.[it.id] || [];
-  const inIds = Object.entries(inv.refs || {}).filter(([, ids]) => ids.includes(it.id)).map(([id]) => id);
-  const row = (id) => {
+  const outIds = (inv.refs?.[it.id] || []).filter(byId);
+  const inIds = Object.entries(inv.refs || {}).filter(([, ids]) => ids.includes(it.id)).map(([id]) => id).filter(byId);
+  const head = `<h3>${esc(tr('t_rel'))} <span class="mark" data-tip="${esc(tr('refsHelp'))}">${INFO_ICON}</span></h3>`;
+  if (!outIds.length && !inIds.length) return `<section class="panel">${head}<span class="muted small">—</span></section>`;
+  const side = (ids) => ({ shown: ids.slice(0, REL_CAP), more: Math.max(0, ids.length - REL_CAP) });
+  const L = side(inIds), R = side(outIds);
+  const slots = (s) => s.shown.length + (s.more ? 1 : 0);
+  const H = Math.max(slots(L), slots(R), 1) * REL_ROW;
+  const node = (id) => {
     const t = byId(id);
-    if (!t) return '';
-    const src = t.source === 'user' ? tr('srcUser') : t.ownerLabel;
-    return `<div class="ref"><span class="k">${esc(tr(`k_${t.kind}`))}</span><button type="button" data-goto="${t.id}">${esc(t.invoke || t.name)}</button><span class="o">${esc(src)}</span></div>`;
+    return `<button class="gnode" type="button" title="${esc(`${tr(`k_${t.kind}`)} · ${t.source === 'user' ? tr('srcUser') : t.ownerLabel}`)}" data-goto="${t.id}">${esc(t.invoke || t.name)}</button>`;
   };
-  const list = (ids) => (ids.length ? `<div class="refs">${ids.map(row).join('')}</div>` : '<span class="muted small">\u2014</span>');
-  return `<div class="cols">
-      <section class="panel"><h3>${esc(tr('refsOut'))}</h3>${list(outIds)}</section>
-      <section class="panel"><h3>${esc(tr('refsIn'))}</h3>${list(inIds)}</section>
-    </div>
-    <p class="muted small">${esc(tr('refsHelp'))}</p>`;
+  const col = (s, cls) => `<div class="gcol ${cls}" style="height:${H}px">${s.shown.map(node).join('')}${s.more ? `<span class="gmore">+${s.more}</span>` : ''}</div>`;
+  // Each wire runs from a node's middle to this item's middle; nodes sit at (i + .5) / n of the column
+  const wire = (n, fromLeft) => `<svg class="gwire" width="40" height="${H}" viewBox="0 0 40 ${H}" aria-hidden="true">${Array.from({ length: n }, (_, i) => {
+    const y = ((i + 0.5) * H) / n;
+    return fromLeft ? `<path d="M0 ${y}C20 ${y} 20 ${H / 2} 40 ${H / 2}"/>` : `<path d="M0 ${H / 2}C20 ${H / 2} 20 ${y} 40 ${y}"/>`;
+  }).join('')}</svg>`;
+  return `<section class="panel rel">${head}
+    <div class="graph-cap"><span>${esc(tr('refsIn'))}</span><span>${esc(tr('refsOut'))}</span></div>
+    <div class="graph">${col(L, 'in')}${wire(slots(L), true)}<span class="gnode me">${esc(it.invoke || it.name)}</span>${wire(slots(R), false)}${col(R, 'out')}</div>
+  </section>`;
 }
 
 // ---------- switching off ----------
 function actionHtml(it) {
   if (it.kind === 'skill' && it.source === 'user') {
-    return `<button class="btn btn-danger" type="button" data-act="disable">${esc(tr('disable'))}</button><span>${esc(tr('disableNote'))}</span>`;
+    return `<span data-tip="${esc(tr('disableNote'))}"><button class="btn btn-danger" type="button" data-act="disable">${esc(tr('disable'))}</button></span>`;
   }
   if (it.source === 'plugin') {
     const p = inv.plugins.find((x) => x.key === it.owner);
-    return `<button class="btn${p?.enabled ? ' btn-danger' : ''}" type="button" data-toggle-plugin="${esc(it.owner)}">${esc(p?.enabled ? tr('pluginOff') : tr('pluginOn'))}</button><span>${esc(tr('pluginNote'))}</span>`;
+    return `<span data-tip="${esc(tr('pluginNote'))}"><button class="btn${p?.enabled ? ' btn-danger' : ''}" type="button" data-toggle-plugin="${esc(it.owner)}">${esc(p?.enabled ? tr('pluginOff') : tr('pluginOn'))}</button></span>`;
   }
-  if (it.kind === 'skill' && it.source === 'project') return `<span>${esc(tr('projectNote'))}</span>`;
+  if (it.kind === 'skill' && it.source === 'project') return `<span class="mark" data-tip="${esc(tr('projectNote'))}" aria-label="${esc(tr('projectNote'))}">${INFO_ICON}</span>`;
   return '';
 }
 
@@ -1012,12 +1117,14 @@ function renderSummary() {
   const right = pg?.running
     ? `<span class="note-r">${esc(tr('reading', { done: fmtN(pg.done), total: fmtN(pg.total) }))} <span class="progress"><i style="width:${pg.total ? (pg.done / pg.total) * 100 : 0}%"></i></span></span>`
     : `<span class="note-r">${esc(tr('readFiles', { n: fmtN(pg?.total || 0), t: pg?.at ? new Date(pg.at).toLocaleTimeString(lang) : '—' }))}</span>`;
-  $('#summary').innerHTML = rangesHtml() + (sum ? `<span class="count">${esc(tr('calls'))} <strong>${fmtN(sum.calls)}</strong><span class="muted">${esc(tr('humanAuto', { h: fmtN(sum.human), a: fmtN(sum.auto) }))}</span></span>
-    <span class="count">${esc(tr('kTokens'))} <strong>${fmtTok(sum.tok)}</strong></span>
-    <span class="count">${usage.priced ? `${esc(tr('about'))} <strong>${fmtUsd(sum.usd)}</strong><span class="muted">${esc(usage.pricesAsOf ? tr('priceAsOf', { d: usage.pricesAsOf }) : tr('estimate'))}</span>` : `<span class="muted">${esc(tr('noPricesShort'))}</span>`}</span>
-    <span class="count">${esc(tr('unused'))} <strong>${fmtN(sum.unused)}</strong></span>
-    ${errs + warns ? `<span class="count warn">${esc(tr('checks'))} <strong>${fmtN(errs + warns)}</strong><span>${esc(tr('errWarn', { e: errs, w: warns }))}</span></span>` : ''}
-    ${right}` : right);
+  // Icon and number only; what the number is, and its breakdown, are in the tooltip
+  const count = (icon, value, tip, cls = '') => `<span class="count${cls}" data-tip="${esc(tip)}" aria-label="${esc(tip.replace(/\n/g, ' · '))}">${icon}<strong>${value}</strong></span>`;
+  $('#summary').innerHTML = rangesHtml() + (sum ? count(SUM_ICON.calls, fmtN(sum.calls), `${tr('calls')} (${tr(`r_${ui.range}`)})\n${tr('humanAuto', { h: fmtN(sum.human), a: fmtN(sum.auto) })}`)
+    + count(SUM_ICON.tok, fmtTok(sum.tok), tr('kTokens'))
+    + (usage.priced ? count(SUM_ICON.usd, fmtUsd(sum.usd), `${tr('about')} ${fmtUsd(sum.usd)}\n${usage.pricesAsOf ? tr('priceAsOf', { d: usage.pricesAsOf }) : tr('estimate')}`) : count(SUM_ICON.usd, '—', tr('noPricesShort')))
+    + count(SUM_ICON.unused, fmtN(sum.unused), tr('unused'))
+    + (errs + warns ? count(SUM_ICON.checks, fmtN(errs + warns), `${tr('checks')}\n${tr('errWarn', { e: errs, w: warns })}`, ' warn') : '')
+    + right : right);
 }
 
 async function loadInventory() {
@@ -1025,10 +1132,7 @@ async function loadInventory() {
   if (!r.ok) return toast(tr('errGeneric', { message: r.data.error || r.status }));
   inv = r.data;
   bodies.clear();
-  if (!ui.sel || !(byId(ui.sel) || ui.sel.startsWith('hook:'))) {
-    const first = groupsOf()[0]?.items.find((i) => i.kind !== 'hook');
-    ui.sel = first ? first.id : '';
-  }
+  if (ui.sel && !(byId(ui.sel) || ui.sel.startsWith('hook:'))) ui.sel = '';
   render();
 }
 
@@ -1037,6 +1141,7 @@ async function loadInventory() {
 document.addEventListener('click', (e) => {
   const pick = e.target.closest('[data-ms-pick]');
   for (const d of document.querySelectorAll('details.ms[open]')) if (!d.contains(e.target) || pick) d.open = false;
+  for (const d of document.querySelectorAll('details.flt[open]')) if (!d.contains(e.target)) d.open = false;
   if (!pick) return;
   const ms = pick.closest('details.ms');
   const value = pick.dataset.msPick;
@@ -1063,7 +1168,7 @@ document.addEventListener('click', async (e) => {
   if (t.matches('[data-overlay]')) { if (e.target === t) closeModal(); return; }
   const d = t.dataset;
   if (t.id === 'settingsBtn') return openSettings();
-  if (t.id === 'brand') { ui.view = 'list'; ui.peek = null; return render(); }
+  if (t.id === 'brand') { ui.view = 'list'; ui.sel = ''; ui.peek = null; return render(); }
   if (t.id === 'reloadBtn') { await loadInventory(); return loadUsage(); }
   if (t.id === 'projectsBtn') return openProjects();
   if (d.togglePlugin) return openToggle(d.togglePlugin);
@@ -1082,8 +1187,6 @@ document.addEventListener('click', async (e) => {
   if (d.group) { ui.open[d.group] = !ui.open[d.group]; saveJson('docket-skills-open', ui.open); return renderSide(); }
   if (d.more) { ui.more[d.more] = !ui.more[d.more]; return renderSide(); }
   if (d.kind) { ui.kind = d.kind; return renderSide(); }
-  if (d.tab && d.where === 'peek') { ui.peek.tab = d.tab; return renderPeek(); }
-  if (d.tab) { ui.tab = d.tab; return renderDetail(); }
   if (d.range) {
     ui.range = d.range;
     renderRanges();
@@ -1163,7 +1266,7 @@ document.addEventListener('click', async (e) => {
     case 'saveWorkflow': return openWfSave();
     case 'doSaveWorkflow': return doSaveWorkflow();
     case 'peekToList': {
-      ui.view = 'list'; ui.sel = ui.peek.id; ui.tab = ui.peek.tab; ui.peek = null;
+      ui.view = 'list'; ui.sel = ui.peek.id; ui.peek = null;
       return render();
     }
     case 'copyDraft': {
@@ -1172,6 +1275,7 @@ document.addEventListener('click', async (e) => {
       try { await navigator.clipboard.writeText(f.draft.text); toast(tr('draftCopied')); } catch { toast(tr('errGeneric', { message: 'clipboard' })); }
       return;
     }
+    case 'showMap': ui.sel = ''; renderSide(); return renderDetail();
     case 'disable': return openDisable();
     case 'doDisable': return doDisable();
     case 'doToggle': return doToggle();
@@ -1184,10 +1288,19 @@ document.addEventListener('click', async (e) => {
     default:
   }
 });
+// Folded sections remember being open; a description opens to full length on click
+document.addEventListener('toggle', (e) => {
+  const key = e.target.dataset?.fold;
+  if (!key) return;
+  if (e.target.open) ui.folds.add(key); else ui.folds.delete(key);
+}, true);
+document.addEventListener('click', (e) => { const d = e.target.closest?.('.desc'); if (d) d.classList.toggle('open'); });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   const openMs = document.querySelector('details.ms[open]');
   if (openMs) { openMs.open = false; openMs.querySelector('summary').focus(); return; }
+  const openFlt = document.querySelector('details.flt[open]');
+  if (openFlt) { openFlt.open = false; openFlt.querySelector('summary').focus(); return; }
   if (modal) closeModal();
   else if (ui.peek) closePeek();
 });

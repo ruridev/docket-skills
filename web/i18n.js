@@ -35,6 +35,7 @@ window.I18N = {
     account: '계정', signedInAs: '{name}(으)로 로그인했습니다. 이 PC에만 저장된 계정입니다.', signOut: '로그아웃',
     resetHelp: '비밀번호를 잊었다면 이 PC에서 아래 명령을 실행하세요. 계정만 지워지고 데이터는 그대로이며, 다시 열면 계정을 새로 만들 수 있습니다.',
     errGeneric: '처리하지 못했습니다: {message}',
+    filter: '필터', skillMap: 'skill 지도', mapHelp: '타일 크기 = {range} 호출 수. 색 = 출처. 클릭하면 상세.', unusedShort: '안 씀', gProjects: '프로젝트',
   },
   ja: {
     made: "作成済み", madeAs: "この順番はすでにワークフロー {name} として作っています。", openWorkflow: "ワークフローを開く",
@@ -71,6 +72,7 @@ window.I18N = {
     account: 'アカウント', signedInAs: '{name} でサインインしています。この PC にだけ保存されたアカウントです。', signOut: 'サインアウト',
     resetHelp: 'パスワードを忘れたときは、この PC で次のコマンドを実行してください。アカウントだけが消え、データはそのままです。開き直すとアカウントを作り直せます。',
     errGeneric: '処理できませんでした: {message}',
+    filter: 'フィルター', skillMap: 'スキルマップ', mapHelp: 'タイルの大きさ = {range} の呼び出し回数。色 = 出どころ。クリックで詳細。', unusedShort: '未使用', gProjects: 'プロジェクト',
   },
   en: {
     made: "made", madeAs: "This order is already the workflow {name}.", openWorkflow: "Open workflow",
@@ -107,5 +109,6 @@ window.I18N = {
     account: 'Account', signedInAs: 'Signed in as {name}. The account is kept on this PC only.', signOut: 'Sign out',
     resetHelp: 'Forgot the password? Run this command on this PC. Only the account is removed, your data stays, and you can create the account again.',
     errGeneric: "Couldn't do that: {message}",
+    filter: 'Filter', skillMap: 'Skill map', mapHelp: 'Tile size = calls in {range}. Colour = where it comes from. Click for details.', unusedShort: 'Unused', gProjects: 'Projects',
   },
 };

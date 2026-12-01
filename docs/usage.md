@@ -18,7 +18,9 @@ The sidebar groups everything by where it comes from: `~/.claude`, your plugins,
 
 - A group opens and closes when you press its name. An open group shows its top 10 (by the sort you chose) and a **Show more** button. While you search or filter by kind, every match is shown.
 - Hooks are shown per event (`SessionStart`, `PreToolUse`…). Opening an event lists every hook on it, from `~/.claude`, plugins and projects, with its matcher and command. Hooks whose matcher fits run together, in parallel.
-- Skills of a plugin that is off are hidden; tick **Show plugins that are off** to see them.
+- Skills of a plugin that is off are hidden; tick **Show plugins that are off** under **Filter** to see them. **Filter** also picks the kind of item and the sort order.
+- With nothing picked, the list shows the **skill map**: one tile per skill, agent and command, sized by its calls in the chosen period and coloured by where it comes from. Unused ones are grey, and a dot marks a check that failed. Click a tile, or the map button next to **Filter** to come back.
+- An item opens on one page: its calls, tokens and cost, calls by day, links and calls by project. Calls by model and the file text are folded; hover over a number for what it counts.
 - Values that look like secrets are hidden: tokens and passwords in hook commands, MCP server `env` and header values, and the query string of MCP URLs.
 
 What is read:
@@ -153,7 +155,7 @@ A workflow candidate chained inside such a skill is marked **made**, with a butt
 
 ## Links
 
-The **Links** tab shows which items a skill, agent, command or instruction file mentions, and which mention it. A name with `-` or `:` counts wherever it appears as a word; a short plain name such as `test` counts only when written as `/test` or `` `test` ``, so ordinary words don't link everything. `CLAUDE.md` and `AGENTS.md` also link to the files they `@import`.
+The links graph on an item's page shows which items a skill, agent, command or instruction file mentions, and which mention it. A name with `-` or `:` counts wherever it appears as a word; a short plain name such as `test` counts only when written as `/test` or `` `test` ``, so ordinary words don't link everything. `CLAUDE.md` and `AGENTS.md` also link to the files they `@import`.
 
 ## Switching things off
 

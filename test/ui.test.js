@@ -65,9 +65,17 @@ test('every view renders, and text from files is escaped', async () => {
   assert.equal(tip[0], '1 errors · 2 warnings');
   assert.deepEqual(tip.slice(1).sort(), ['broken: CLAUDE.md', 'no header: no-front', 'same name: create-pr']);
 
+  // Nothing picked: the skill map, one tile per skill, agent or command
+  assert.equal(t.ui.sel, '');
+  t.renderDetail();
+  assert.match(els.get('detail').innerHTML, /class="tm"/);
+  assert.match(els.get('detail').innerHTML, /class="tile src-user[^"]*" type="button" style="left:[\d.]+%;top:[\d.]+%;width:[\d.]+%;height:[\d.]+%"/);
+  // Kind, sort and "show off" sit in the filter pop-up
+  assert.match(els.get('side').innerHTML, /<details class="flt">/);
+
   for (const it of t.inv.items.filter((i) => i.kind !== 'hook')) {
     t.ui.sel = it.id;
-    for (const tab of ['usage', 'content', 'rel']) { t.ui.tab = tab; t.renderDetail(); }
+    t.renderDetail();
   }
   t.ui.sel = 'hook:SessionStart';
   t.renderDetail();
@@ -82,7 +90,6 @@ test('every view renders, and text from files is escaped', async () => {
   // Escaping: the description and the file text stay text
   const evil = t.inv.items.find((i) => i.name === 'evil');
   t.ui.sel = evil.id;
-  t.ui.tab = 'content';
   t.renderDetail();
   await new Promise((r) => setTimeout(r, 200)); // the body loads
   t.renderDetail();
@@ -90,9 +97,10 @@ test('every view renders, and text from files is escaped', async () => {
   assert.ok(!html.includes('<img src=x') && !html.includes('<script>alert'));
   assert.match(els.get('detail').innerHTML, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
 
-  // In the list, a link in the Links tab opens in the side panel and leaves the detail as it is
+  // In the list, a node in the links graph opens in the side panel and leaves the detail as it is
   const notes = t.inv.items.find((i) => i.name === 'release-notes');
-  t.ui.sel = notes.id; t.ui.tab = 'rel'; t.renderDetail();
+  t.ui.sel = notes.id; t.renderDetail();
+  assert.match(els.get('detail').innerHTML, /class="graph"/);
   assert.match(els.get('detail').innerHTML, /data-goto="[0-9a-f]{12}">create-pr/);
   assert.ok(!/data-sel="[0-9a-f]{12}">create-pr/.test(els.get('detail').innerHTML));
 
@@ -119,9 +127,7 @@ test('every view renders, and text from files is escaped', async () => {
   assert.equal(t.ui.view, 'flows');
   assert.match(els.get('peek').innerHTML, /release-notes/);
   assert.equal(els.get('peek').hidden, false);
-  t.ui.peek.tab = 'rel';
-  t.openPeek(notesId);
-  assert.match(els.get('peek').innerHTML, /data-where="peek"/);
+  assert.match(els.get('peek').innerHTML, /data-goto="[0-9a-f]{12}">create-pr/);
   assert.ok(!/data-act="disable"/.test(els.get('peek').innerHTML), 'no switch-off button in the side panel');
   t.closePeek();
   assert.equal(els.get('peek').hidden, true);
