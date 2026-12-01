@@ -754,8 +754,8 @@ function renderLive() {
   if (!live) { box.innerHTML = `<div class="empty-d">${esc(tr('loading'))}</div>`; return; }
   box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line"><h1>${esc(tr('vLiveTitle'))}</h1></div>
       <p>${esc(tr('liveLong'))}</p></div></div>
-    ${live.length ? `<div class="runs">${live.map((e) => `<div class="run-card st-${e.state === 'active' ? 'running' : 'stale'}">
-      <div class="run-head"><span class="badge ${e.state === 'active' ? 'rs-running' : 'rs-stale'}">${esc(tr(e.state === 'active' ? 'lvActive' : 'lvIdle'))}</span>
+    ${live.length ? `<div class="runs">${live.map((e) => `<div class="run-card st-${e.state === 'active' ? 'running' : e.state === 'finished' ? 'done' : 'stale'}">
+      <div class="run-head"><span class="badge ${e.state === 'active' ? 'rs-running' : e.state === 'finished' ? 'rs-done' : 'rs-stale'}">${esc(tr(e.state === 'active' ? 'lvActive' : e.state === 'finished' ? 'rs_done' : 'lvIdle'))}${e.state === 'finished' && e.run?.result ? ` \u00b7 ${esc(e.run.result)}` : ''}</span>
         <span class="mono">${esc([e.cwd, e.branch].filter(Boolean).join(' · ') || e.sid.slice(0, 8))}</span>
         <span class="small muted">${esc(e.who === 'auto' ? tr('who_auto') : tr('who_human'))} · ${esc(tr('startedAgo', { t: fmtAgo(e.start) }))}${e.state === 'idle' ? ` · ${esc(tr('quietFor', { t: fmtAgo(e.last) }))}` : ''}</span></div>
       <div class="flow-chain">${e.calls.map((c, i) => `${i ? '<span class="flow-arrow">→</span>' : ''}${c.id ? `<button class="flow-step${i === e.calls.length - 1 ? ' on' : ''}" type="button" data-goto="${c.id}">${esc(c.name)}</button>` : `<span class="flow-step">${esc(c.name)}</span>`}`).join('')}</div>

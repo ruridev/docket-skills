@@ -26,9 +26,11 @@ test('a workflow becomes plain step instructions, and reads back the same', () =
   assert.deepEqual(errors, []);
   const text = render(value);
   assert.match(text, /^---\nname: ship-it\ndescription: Plan, review until tests pass, then open a PR\.\n---/);
-  assert.match(text, /1\. Run the `plan` skill with the Skill tool\. Start from the issue\. It must produce: a plan with acceptance criteria\./);
-  assert.match(text, /2\. Repeat steps 2\.1 to 2\.2, at most 3 times, until this check is PASS: run `npm test` in a terminal: PASS if it exits with 0, FAIL if it exits with anything else, BLOCKED if it cannot be run\./);
-  assert.match(text, / {3}2\.2\. Check: run the `judge` skill \(Skill tool\) .*PASS, FAIL or BLOCKED\. Go on only on PASS\..*On BLOCKED, stop and tell the user what is missing\./);
+  // Each step starts with its own progress line (one list of them at the top was skipped in real runs)
+  assert.match(text, /1\. Write `\[docket-step 1\]` first\. Run the `plan` skill with the Skill tool\. Start from the issue\. It must produce: a plan with acceptance criteria\./);
+  assert.match(text, /2\. Write `\[docket-step 2\]` first\. Repeat steps 2\.1 to 2\.2, at most 3 times, until this check is PASS: run `npm test` in a terminal: PASS if it exits with 0, FAIL if it exits with anything else, BLOCKED if it cannot be run\./);
+  assert.match(text, /At the start of each round R, write `\[docket-round 2 R\/3\]`/);
+  assert.match(text, / {3}2\.2\. Write `\[docket-step 2\.2\]` first\. Check: run the `judge` skill \(Skill tool\) .*PASS, FAIL or BLOCKED\. Then write `\[docket-verdict 2\.2 PASS\]`.*Go on only on PASS\..*On BLOCKED, stop and tell the user what is missing\./);
   assert.match(text, /On BLOCKED, stop at once .* another round would not help/);
   assert.match(text, /After 3 rounds without PASS, stop and ask the user/);
   // The rules every workflow carries: hand on outputs, three verdicts, check again after changes, report

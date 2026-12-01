@@ -67,3 +67,20 @@ test('the indexer keeps progress lines from Claude, not from the skill text that
   assert.deepEqual(totals.marks.S.map((x) => x.m), ['step 1', 'verdict 1 PASS', 'done PASS']);
   assert.deepEqual(totals.sess.S, { file: '/f/S.jsonl', cwd: 'shop', branch: 'main', who: 'human' });
 });
+
+test('a progress line Claude skipped: steps before the current one, and all of a PASS run, count as passed through', () => {
+  const totals = {
+    seqs: { E: [call(30)], F: [call(20)] },
+    marks: {
+      E: [mark(29, 'step 1'), mark(28, 'verdict 2 PASS'), mark(27, 'step 3')], // 2 and 2.1 skipped
+      F: [mark(19, 'step 1'), mark(18, 'verdict 3 PASS'), mark(17, 'done PASS')],
+    },
+    sess: { E: {}, F: {} },
+  };
+  const runs = buildRuns({ totals, items, workflows, now: NOW, mtimeOf: () => NOW });
+  const e = runs.find((r) => r.sid === 'E');
+  assert.deepEqual(e.steps.map((s) => `${s.path}:${s.status}`), ['1:done', '2:pass', '2.1:done', '2.2:done', '3:current', '4:todo']);
+  const f = runs.find((r) => r.sid === 'F');
+  assert.ok(f.steps.every((s) => s.status !== 'todo'));
+  assert.equal(f.doneAt, at(17));
+});

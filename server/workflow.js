@@ -90,14 +90,22 @@ function checkText(c) {
   return `run the ${code(c.ref)} ${c.by === 'skill' ? 'skill (Skill tool)' : 'agent (Agent tool)'} on the work so far: the last line of its answer is the verdict, PASS, FAIL or BLOCKED`;
 }
 
+// Each step starts with its own progress line, written right there: a list of them at the top alone
+// was skipped in real runs.
+const mark = (line) => `Write \`${line}\` first.`;
+const verdictLine = (num) => `Then write \`[docket-verdict ${num} PASS]\`, \`[docket-verdict ${num} FAIL]\` or \`[docket-verdict ${num} BLOCKED]\`.`;
+
 function stepText(s, num) {
   const note = s.note ? ` ${s.note}` : '';
   const produces = s.produces ? ` It must produce: ${s.produces}.` : '';
-  if (s.type === 'skill') return [`${num}. Run the ${code(s.ref)} skill with the Skill tool.${note}${produces}`];
-  if (s.type === 'agent') return [`${num}. Hand the task to the ${code(s.ref)} agent with the Agent tool.${note}${produces}`];
-  if (s.type === 'gate') return [`${num}. Check: ${checkText(s.check)}. Go on only on PASS. On FAIL, stop and tell the user what failed. On BLOCKED, stop and tell the user what is missing.`];
+  const start = mark(`[docket-step ${num}]`);
+  if (s.type === 'skill') return [`${num}. ${start} Run the ${code(s.ref)} skill with the Skill tool.${note}${produces}`];
+  if (s.type === 'agent') return [`${num}. ${start} Hand the task to the ${code(s.ref)} agent with the Agent tool.${note}${produces}`];
+  if (s.type === 'gate') return [`${num}. ${start} Check: ${checkText(s.check)}. ${verdictLine(num)} Go on only on PASS. On FAIL, stop and tell the user what failed. On BLOCKED, stop and tell the user what is missing.`];
+  const inner = s.steps.length === 1 ? `step ${num}.1` : `steps ${num}.1 to ${num}.${s.steps.length}`;
   return [
-    `${num}. Repeat steps ${num}.1 to ${num}.${s.steps.length}, at most ${s.max} time${s.max > 1 ? 's' : ''}, until this check is PASS: ${checkText(s.until)}.`,
+    `${num}. ${start} Repeat ${inner}, at most ${s.max} time${s.max > 1 ? 's' : ''}, until this check is PASS: ${checkText(s.until)}.`,
+    `   At the start of each round R, write \`[docket-round ${num} R/${s.max}]\`. After each round, run the check and write its verdict as \`[docket-verdict ${num} …]\`.`,
     ...s.steps.flatMap((x, i) => stepText(x, `${num}.${i + 1}`).map((l) => `   ${l}`)),
     `   On FAIL, start the next round. On BLOCKED, stop at once and tell the user what is missing: another round would not help.`,
     `   After ${s.max} round${s.max > 1 ? 's' : ''} without PASS, stop and ask the user how to go on.`,
@@ -126,12 +134,8 @@ export function render(w) {
     '',
     '## Progress lines',
     '',
-    'Write these lines exactly, each on a line of its own, so the progress can be followed (docket-skills reads them):',
-    '',
-    '- when you start a step: `[docket-step N]`, with the step number as written below (for example `[docket-step 2.1]`);',
-    '- when you start a round of a repeat: `[docket-round N R/MAX]` (for example `[docket-round 2 1/3]`);',
-    '- after a check: `[docket-verdict N PASS]`, `[docket-verdict N FAIL]` or `[docket-verdict N BLOCKED]`, with the number of the check step (or of the repeat, for its check);',
-    '- when you finish or stop: `[docket-done PASS]` if every check passed, otherwise `[docket-done FAIL]`, `[docket-done BLOCKED]` or `[docket-done STOPPED]`.',
+    'Each step below says which line to write, exactly and on a line of its own, so the progress can be followed (docket-skills reads them). Do not skip them, also for steps inside a repeat.',
+    'When you finish or stop, write `[docket-done PASS]` if every check passed, otherwise `[docket-done FAIL]`, `[docket-done BLOCKED]` or `[docket-done STOPPED]`.',
     '',
     '## Steps',
     '',

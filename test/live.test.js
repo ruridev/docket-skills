@@ -37,3 +37,13 @@ test('sessions inside a call: running, idle, too old to show, and a subagent fil
   assert.deepEqual(live[1].calls, [{ id: null, name: 'gone-now' }]);
   assert.ok(NOW - (NOW - 10 * 60_000) > ACTIVE_MS);
 });
+
+test('a session whose workflow run has finished is shown as finished, until a skill is called again', () => {
+  const files = { '/p/G.jsonl': { open: { sid: 'G', at: at(10) } } };
+  const totals = { seqs: { G: [{ k: 'dir:/s/review', at: at(10) }] }, sess: {} };
+  const done = { sid: 'G', start: at(10), state: 'done', result: 'PASS', doneAt: at(5), steps: [] };
+  const [g] = buildLive({ files, totals, items, runs: [done], now: NOW, mtimeOf: () => NOW });
+  assert.equal(g.state, 'finished');
+  totals.seqs.G.push({ k: 'dir:/s/fix', at: at(2) });
+  assert.equal(buildLive({ files, totals, items, runs: [done], now: NOW, mtimeOf: () => NOW })[0].state, 'active');
+});

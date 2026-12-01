@@ -50,18 +50,23 @@ function runOf(workflowId, wf, sid, start, marks, sess, now, mtimeOf, followedBy
   const reached = new Set();
   let current = '';
   let result = null;
+  let doneAt = null;
   for (const { m } of marks) {
     const [kind, ...rest] = m.split(' ');
     if (kind === 'step') { current = rest[0]; reached.add(rest[0]); }
     else if (kind === 'round') { rounds[rest[0]] = rest[1]; reached.add(rest[0]); current = rest[0]; }
     else if (kind === 'verdict') { const v = String(rest[1] || '').toUpperCase(); if (['PASS', 'FAIL', 'BLOCKED'].includes(v)) verdicts[rest[0]] = v; }
-    else if (kind === 'done') result = String(rest[0] || '').toUpperCase();
+    else if (kind === 'done') { result = String(rest[0] || '').toUpperCase(); doneAt = marks.find((x) => x.m === m)?.at || null; }
   }
   const steps = flatSteps(wf.steps).map((s) => ({
     ...s,
     round: rounds[s.path] || '',
     status: verdicts[s.path] ? verdicts[s.path].toLowerCase() : s.path === current ? 'current' : reached.has(s.path) ? 'done' : 'todo',
   }));
+  // Claude sometimes skips a progress line. A step before the current one was passed through, and a
+  // run that ended in PASS went through every step.
+  const at = steps.findIndex((s) => s.path === current);
+  for (const [i, s] of steps.entries()) if (s.status === 'todo' && (i < at || result === 'PASS')) s.status = 'done';
   const fileTime = mtimeOf(sess.file);
   const last = Math.max(fileTime || 0, Date.parse(marks[marks.length - 1]?.at || start) || 0);
   const here = steps.find((s) => s.path === current);
@@ -69,5 +74,5 @@ function runOf(workflowId, wf, sid, start, marks, sess, now, mtimeOf, followedBy
   const state = result || followedByAnother ? 'done'
     : here && here.type === 'gate' && here.check?.by === 'human' && !verdicts[current] ? 'waiting'
     : now - last > STALE_MS ? 'stale' : 'running';
-  return { workflowId, sid, start, last: new Date(last).toISOString(), cwd: sess.cwd || '', branch: sess.branch || '', who: sess.who || '', state, result: result || (followedByAnother ? 'STOPPED' : null), current, steps };
+  return { workflowId, sid, start, last: new Date(last).toISOString(), cwd: sess.cwd || '', branch: sess.branch || '', who: sess.who || '', state, result: result || (followedByAnother ? 'STOPPED' : null), doneAt, current, steps };
 }
