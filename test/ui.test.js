@@ -167,6 +167,8 @@ test('every view renders, and text from files is escaped', async () => {
   assert.ok(!/data-wftab="edit"/.test(d), 'no edit tab');
   assert.match(d, /data-act="handToWorkflow"/);
   assert.match(els.get('wfMeasure').innerHTML, /release-notes[\s\S]*mentioned only/);
+  assert.match(els.get('wfMeasure').innerHTML, /Runs that reached a step/);
+  assert.match(t.measureHtml({ ...t.ui.wf.measure, stats: { ...t.ui.wf.measure.stats, runs: 4, reached: 3 } }), /3 \/ 4 \(75%\)/);
   t.ui.view = 'list';
 
   // Running now: nothing in the fake home, and the view still draws

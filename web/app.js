@@ -645,6 +645,7 @@ function handMeasureHtml(m) {
   return `<div class="kpis">
       ${kpi(tr('mRuns', { range: tr(`r_${m.range}`) }), fmtN(s.runs), s.runs && s.runs < 5 ? tr('mFew') : '')}
       ${kpi(tr('mMedian'), fmtDur(s.medianMs), tr('mHandMedianSub'))}
+      ${kpi(tr('mReached'), s.runs ? `${fmtN(s.reached)} / ${fmtN(s.runs)} (${Math.round((s.reached / s.runs) * 100)}%)` : '—', tr('mReachedSub'))}
     </div>
     ${s.runs ? '' : `<p class="m0 small muted">${esc(tr('mNoRuns', { name: ui.wf?.draft.name || '' }))}</p>`}
     <section class="panel"><h3>${esc(tr('mCalled'))}</h3><p class="m0 small muted">${esc(tr('mCalledHelp'))}</p>${steps}</section>`;

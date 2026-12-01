@@ -133,7 +133,7 @@ These are not edited here, and they write no progress lines, so they have **Runs
 - A run is a call of the skill and the skills and agents called after it with no prompt typed in between. It ends when you type a prompt that calls a skill, or after 15 minutes with nothing written. A skill it calls that is a workflow itself does not end it.
 - Steps are the skills and agents its text calls, in the order its runs called them; ones never called keep the order of the text and are marked **mentioned only**.
 - A skill often follows another by reading its `SKILL.md` (the Read tool, or `cat`, `sed`, `head`, `tail`) instead of calling it. Inside a call, before you type again, that counts as calling it. It is kept in the order of calls only, so the usage numbers in the list stay the same. A read after you type is taken as editing or reviewing that skill and left out.
-- **Measure** shows the number of runs, the median time from the start to the last call, and how many runs called each step. There are no verdicts and no before and after.
+- **Measure** shows the number of runs, how many of them called at least one step (a skill that only mentions its steps in passing shows a low share), the median time from the start to the last call, and how many runs called each step. There are no verdicts and no before and after.
 - A skill whose calls are all in a table is marked as picking one of them.
 - **Make a workflow of this order** opens the editor with the steps its runs called, to save as a new skill; the skill you wrote stays as it is.
 

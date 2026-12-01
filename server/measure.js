@@ -82,9 +82,10 @@ export function measure({ workflow, workflowId, created, runs, totals, items, ra
     const inRange = mine.filter((r) => Date.parse(r.start) >= from);
     const order = inRange[0]?.steps || workflow.steps.map((s) => ({ type: s.type, ref: s.ref }));
     const steps = order.map((s) => ({ type: s.type, ref: s.ref, called: inRange.filter((r) => r.steps.some((x) => x.ref === s.ref && x.type === s.type && x.status !== 'todo')).length }));
-    // Time from its start to its last call, for runs that called one of its steps
-    const durations = inRange.filter((r) => r.state === 'done' && r.steps.some((x) => x.status !== 'todo')).map((r) => Date.parse(r.last) - Date.parse(r.start));
-    return { hand: true, created: null, range, stats: { ...stats, medianMs: median(durations) }, steps, compare: null, chainable: false };
+    // Runs that called at least one of its steps, and their time from start to the last call
+    const reached = inRange.filter((r) => r.steps.some((x) => x.status !== 'todo'));
+    const durations = reached.filter((r) => r.state === 'done').map((r) => Date.parse(r.last) - Date.parse(r.start));
+    return { hand: true, created: null, range, stats: { ...stats, medianMs: median(durations), reached: reached.length }, steps, compare: null, chainable: false };
   }
 
   const ids = flatSteps(workflow.steps)
