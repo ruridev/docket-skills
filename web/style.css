@@ -3,11 +3,11 @@
  * OS light/dark setting. Shapes per theme (green, pixel) are at the end of this file.
  */
 @font-face { font-family: "Fusion Pixel KO"; src: url("fonts/pixel.ttf") format("truetype"); font-display: swap; unicode-range: U+0020-024F, U+2000-2BFF, U+3000-30FF, U+3130-318F, U+4E00-9FFF, U+AC00-D7A3, U+FF00-FFEF; }
-:root, :root[data-theme="light"] { --bg: #f6f8fa; --panel: #ffffff; --lane: #eef1f4; --border: #d0d7de; --text: #1f2328; --muted: #656d76; --accent: #0969da; --accent-text: #ffffff; --ok: #1a7f37; --warn: #9a6700; --danger: #cf222e; --orange: #bc4c00; --chip: #eaeef2; --log: #f6f8fa; color-scheme: light; }
-:root[data-theme="dark"] { --bg: #0d1117; --panel: #161b22; --lane: #10151c; --border: #30363d; --text: #e6edf3; --muted: #8d96a0; --accent: #2f81f7; --accent-text: #ffffff; --ok: #3fb950; --warn: #d29922; --danger: #f85149; --orange: #db6d28; --chip: #21262d; --log: #010409; color-scheme: dark; }
-:root[data-theme="green"] { --bg: #0b1410; --panel: #111d17; --lane: #0e1913; --border: #24412f; --text: #d6f2e0; --muted: #8fb39d; --accent: #2bff88; --accent-text: #04140a; --ok: #5be39a; --warn: #e6c35c; --danger: #ff7f7f; --orange: #ffa45c; --chip: #18291f; --log: #0b1410; color-scheme: dark; }
-:root[data-theme="g6"] { --bg: #e2e2e0; --panel: #f1f1ef; --lane: #e9e9e7; --border: #b0b0ae; --text: #1b1b1b; --muted: #4f4f4f; --accent: #1b1b1b; --accent-text: #ffffff; --ok: #1d7a2c; --warn: #8a5f00; --danger: #d6262a; --orange: #b04800; --chip: #d9d9d7; --log: #ffffff; color-scheme: light; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme]) { --bg: #0d1117; --panel: #161b22; --lane: #10151c; --border: #30363d; --text: #e6edf3; --muted: #8d96a0; --accent: #2f81f7; --accent-text: #ffffff; --ok: #3fb950; --warn: #d29922; --danger: #f85149; --orange: #db6d28; --chip: #21262d; --log: #010409; color-scheme: dark; } }
+:root, :root[data-theme="light"] { --bg: #f6f8fa; --panel: #ffffff; --lane: #eef1f4; --border: #d0d7de; --text: #1f2328; --muted: #656d76; --accent: #0969da; --accent-text: #ffffff; --ok: #1a7f37; --warn: #9a6700; --danger: #cf222e; --orange: #bc4c00; --chip: #eaeef2; --log: #f6f8fa; --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23656d76' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); color-scheme: light; }
+:root[data-theme="dark"] { --bg: #0d1117; --panel: #161b22; --lane: #10151c; --border: #30363d; --text: #e6edf3; --muted: #8d96a0; --accent: #2f81f7; --accent-text: #ffffff; --ok: #3fb950; --warn: #d29922; --danger: #f85149; --orange: #db6d28; --chip: #21262d; --log: #010409; --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238d96a0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); color-scheme: dark; }
+:root[data-theme="green"] { --bg: #0b1410; --panel: #111d17; --lane: #0e1913; --border: #24412f; --text: #d6f2e0; --muted: #8fb39d; --accent: #2bff88; --accent-text: #04140a; --ok: #5be39a; --warn: #e6c35c; --danger: #ff7f7f; --orange: #ffa45c; --chip: #18291f; --log: #0b1410; --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238fb39d' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); color-scheme: dark; }
+:root[data-theme="g6"] { --bg: #e2e2e0; --panel: #f1f1ef; --lane: #e9e9e7; --border: #b0b0ae; --text: #1b1b1b; --muted: #4f4f4f; --accent: #1b1b1b; --accent-text: #ffffff; --ok: #1d7a2c; --warn: #8a5f00; --danger: #d6262a; --orange: #b04800; --chip: #d9d9d7; --log: #ffffff; --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%234f4f4f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); color-scheme: light; }
+@media (prefers---chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238d96a0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); color-scheme: dark) { :root:not([data-theme]) { --bg: #0d1117; --panel: #161b22; --lane: #10151c; --border: #30363d; --text: #e6edf3; --muted: #8d96a0; --accent: #2f81f7; --accent-text: #ffffff; --ok: #3fb950; --warn: #d29922; --danger: #f85149; --orange: #db6d28; --chip: #21262d; --log: #010409; color-scheme: dark; } }
 :root {
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", "Hiragino Sans", "Yu Gothic UI", "Apple SD Gothic Neo", sans-serif;
   --mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, "D2Coding", monospace;
@@ -353,6 +353,22 @@ div.grp:hover { background: var(--panel); }
 .cand .when { flex: none; width: 48px; text-align: right; }
 .picks .pick { cursor: default; }
 .picks .pick:hover { border-color: var(--border); }
+
+/* Dropdown: the same as docket-gits' multi-select (details.ms), here picking one value */
+.ms { position: relative; display: inline-block; min-width: 0; }
+.ms > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 4px; max-width: 360px; height: 32px; box-sizing: border-box; padding: 4px 28px 4px 8px; border: 1px solid var(--border); border-radius: 6px; background-color: var(--bg); background-image: var(--chevron); background-repeat: no-repeat; background-position: right 10px center; color: var(--text); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms > summary::-webkit-details-marker { display: none; }
+.ms > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ms-pop { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 240px; max-width: 360px; padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 12px rgb(0 0 0 / .15); }
+.ms-pop input[type=search] { width: 100%; box-sizing: border-box; height: 30px; margin-bottom: 4px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font-size: 13px; }
+.ms-list { max-height: 300px; overflow: auto; display: flex; flex-direction: column; }
+.ms-list button { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 3px 6px; border: 0; border-radius: 4px; background: none; color: var(--text); font-size: 13px; text-align: left; white-space: nowrap; }
+.ms-list button:hover, .ms-list button:focus-visible { background: var(--lane); }
+.ms-list button.on { font-weight: 600; }
+.ms-list button .mk { width: 14px; flex: none; color: var(--accent); }
+.ms-static { display: inline-flex; align-items: center; height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--lane); color: var(--muted); font-size: 13px; }
+.field .ms > summary { height: 36px; max-width: none; }
+.field .ms { display: block; }
 
 /* price table */
 .price-tbl input { width: 84px; height: 28px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }

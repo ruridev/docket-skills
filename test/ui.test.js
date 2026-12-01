@@ -51,7 +51,7 @@ test('every view renders, and text from files is escaped', async () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'web', 'i18n.js'), 'utf8'), ctx);
   const app = fs.readFileSync(path.join(ROOT, 'web', 'app.js'), 'utf8')
     // let the test call into the app
-    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
+    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, onPick, pickOne, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
   vm.runInContext(app, ctx);
   const t = ctx.window.__t;
   await t.loadInventory();
@@ -93,6 +93,18 @@ test('every view renders, and text from files is escaped', async () => {
   t.ui.sel = notes.id; t.ui.tab = 'rel'; t.renderDetail();
   assert.match(els.get('detail').innerHTML, /data-goto="[0-9a-f]{12}">create-pr/);
   assert.ok(!/data-sel="[0-9a-f]{12}">create-pr/.test(els.get('detail').innerHTML));
+
+  // Dropdowns (no <select>): sorting by name, and a searchable list once it is long
+  t.renderSide();
+  assert.match(els.get('side').innerHTML, /<details class="ms" data-ms="sort"/);
+  t.onPick({ dataset: { pick: 'sort' } }, 'name');
+  assert.equal(t.ui.sort, 'name');
+  const many = Array.from({ length: 12 }, (_, i) => ({ value: `v${i}`, text: `Item ${i}` }));
+  const dd = t.pickOne('k', many, 'v3', 'data-x="1"', 'Things');
+  assert.match(dd, /data-ms-q/, 'a search box for long lists');
+  assert.match(dd, /<summary aria-label="Things" title="Item 3">Item 3<\/summary>/);
+  assert.match(dd, /aria-selected="true" class="on" data-ms-pick="v3"/);
+  assert.match(t.pickOne('k', many.slice(0, 3), 'v1', '', 'Few', true), /class="ms-static"/, 'disabled: plain text');
 
   // Workflow candidates view (the fake home has no history: an empty list, no errors)
   t.ui.view = 'flows';

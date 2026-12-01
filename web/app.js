@@ -253,7 +253,7 @@ function renderSide() {
       <div class="kinds" role="group" aria-label="${esc(tr('kind'))}">${['all', ...KINDS].map((k) => `<button type="button" class="kind-chip${ui.kind === k ? ' on' : ''}" data-kind="${k}" aria-pressed="${ui.kind === k}">${esc(k === 'all' ? tr('all') : tr(`k_${k}`))} ${fmtN(kindCount(k))}</button>`).join('')}</div>
       <div class="row">
         <label><input type="checkbox" id="showOff"${ui.showOff ? ' checked' : ''}>${esc(tr('showOff'))}</label>
-        <label>${esc(tr('sort'))}<select id="sort">${['calls', 'cost', 'last', 'name'].map((s) => `<option value="${s}"${ui.sort === s ? ' selected' : ''}>${esc(tr(`s_${s}`))}</option>`).join('')}</select></label>
+        <span class="sort">${esc(tr('sort'))} ${pickOne('sort', opts(['calls', 'cost', 'last', 'name'], (v) => tr(`s_${v}`)), ui.sort, 'data-pick="sort"', tr('sort'))}</span>
       </div>
     </div>
     <nav class="side-list" aria-label="${esc(tr('inventory'))}">${groups || `<div class="side-empty">${esc(tr('noMatch'))}</div>`}</nav>`;
@@ -297,6 +297,23 @@ function itemHtml(it, tab, where) {
     ${it.kind === 'mcp' ? mcpHtml(it) : `<nav class="tabs" aria-label="${esc(tr('tabs'))}">${tabs.map((t) => `<button type="button" class="${tab === t ? 'on' : ''}" data-tab="${t}" data-where="${where}" aria-pressed="${tab === t}">${esc(tr(`t_${t}`))}</button>`).join('')}</nav>
     <div class="tab-body">${tab === 'usage' ? usageHtml(it) : tab === 'rel' ? relHtml(it) : contentHtml(it)}</div>`}`;
 }
+
+// ---------- dropdown (copied from docket-gits' multiSelect, in a pick-one form) ----------
+// <details class="ms">: a summary showing the value, and a list with a search box when it is long.
+// Picking an item closes it and hands { dataset, value } to onPick, as a <select> change would.
+// The open state and the search text survive redraws. key: unique per dropdown; attrs: data-* to carry.
+const msQuery = {};
+const cssEsc = (s) => (globalThis.CSS?.escape ? CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&'));
+function pickOne(key, items, value, attrs = '', label = '', disabled = false) {
+  const cur = items.find((i) => i.value === value) || items[0] || { value: '', text: '' };
+  if (disabled) return `<span class="ms-static" ${attrs}>${esc(cur.text)}</span>`;
+  const open = document.querySelector?.(`details.ms[data-ms="${cssEsc(key)}"]`)?.open;
+  const q = (msQuery[key] || '').toLowerCase();
+  return `<details class="ms" data-ms="${esc(key)}" ${attrs}${open ? ' open' : ''}><summary aria-label="${esc(label)}" title="${esc(cur.text)}">${esc(cur.text)}</summary><div class="ms-pop">
+    ${items.length > 8 ? `<input type="search" data-ms-q placeholder="${esc(tr('search'))}" aria-label="${esc(tr('search'))}" value="${esc(msQuery[key] || '')}">` : ''}
+    <div class="ms-list" role="listbox" aria-label="${esc(label)}">${items.map((i) => `<button type="button" role="option" aria-selected="${i.value === cur.value}" class="${i.value === cur.value ? 'on' : ''}" data-ms-pick="${esc(i.value)}" data-ms-text="${esc(i.text.toLowerCase())}"${i.text.toLowerCase().includes(q) ? '' : ' hidden'}><span class="mk" aria-hidden="true">${i.value === cur.value ? '\u2713' : ''}</span>${esc(i.text)}</button>`).join('')}</div></div></details>`;
+}
+const opts = (values, text = (v) => v) => values.map((v) => ({ value: v, text: text(v) }));
 
 // ---------- side panel: an item's detail next to the current screen ----------
 function openPeek(id) {
@@ -506,20 +523,20 @@ function renderWfSide() {
 }
 
 function checkHtml(c, path, field) {
-  const by = ['script', 'human', 'skill', 'agent'].map((b) => `<option value="${b}"${c.by === b ? ' selected' : ''}>${esc(tr(`by_${b}`))}</option>`).join('');
-  const refSel = (refs) => `<select data-wfp="${path}" data-f="${field}.ref" aria-label="${esc(tr(`by_${c.by}`))}">${refs.map((r) => `<option${r === c.ref ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>`;
+  const by = pickOne(`wf:${path}:${field}.by`, opts(['script', 'human', 'skill', 'agent'], (b) => tr(`by_${b}`)), c.by, `data-wfp="${path}" data-f="${field}.by" data-structural`, tr('checkBy'));
+  const refSel = (refs) => pickOne(`wf:${path}:${field}.ref`, opts(refs), c.ref, `data-wfp="${path}" data-f="${field}.ref"`, tr(`by_${c.by}`));
   const input = c.by === 'script' ? `<input class="mono grow" data-wfp="${path}" data-f="${field}.run" value="${esc(c.run || '')}" placeholder="npm test" aria-label="${esc(tr('by_script'))}">`
     : c.by === 'human' ? `<input class="grow" data-wfp="${path}" data-f="${field}.ask" value="${esc(c.ask || '')}" placeholder="${esc(tr('askPh'))}" aria-label="${esc(tr('by_human'))}">`
     : refSel(c.by === 'skill' ? skillRefs() : agentRefs());
-  return `<select data-wfp="${path}" data-f="${field}.by" data-structural aria-label="${esc(tr('checkBy'))}">${by}</select>${input}${c.by === 'skill' || c.by === 'agent' ? `<span class="small muted">${esc(tr('passFailNote'))}</span>` : ''}`;
+  return `${by}${input}${c.by === 'skill' || c.by === 'agent' ? `<span class="small muted">${esc(tr('passFailNote'))}</span>` : ''}`;
 }
 
 function stepHtml(st, path, inLoop) {
-  const types = ['skill', 'agent', 'gate', ...(inLoop ? [] : ['loop'])].map((t) => `<option value="${t}"${st.type === t ? ' selected' : ''}>${esc(tr(`st_${t}`))}</option>`).join('');
+  const types = pickOne(`wf:${path}:type`, opts(['skill', 'agent', 'gate', ...(inLoop ? [] : ['loop'])], (t) => tr(`st_${t}`)), st.type, `data-wfp="${path}" data-f="type" data-structural`, tr('stepType'));
   let body = '';
   if (st.type === 'skill' || st.type === 'agent') {
     const refs = st.type === 'skill' ? skillRefs() : agentRefs();
-    body = `<select data-wfp="${path}" data-f="ref" aria-label="${esc(tr(`st_${st.type}`))}">${refs.map((r) => `<option${r === st.ref ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>
+    body = `${pickOne(`wf:${path}:ref`, opts(refs), st.ref, `data-wfp="${path}" data-f="ref"`, tr(`st_${st.type}`))}
       <input class="grow" data-wfp="${path}" data-f="note" value="${esc(st.note || '')}" placeholder="${esc(tr('notePh'))}" aria-label="${esc(tr('notePh'))}">
       <input class="grow wf-produces" data-wfp="${path}" data-f="produces" value="${esc(st.produces || '')}" placeholder="${esc(tr('producesPh'))}" aria-label="${esc(tr('producesPh'))}">`;
   } else if (st.type === 'gate') {
@@ -530,7 +547,7 @@ function stepHtml(st, path, inLoop) {
   }
   const tools = `<span class="wf-tools"><button class="icon-btn" type="button" data-mv="${path}" data-d="-1" aria-label="${esc(tr('moveUp'))}">↑</button><button class="icon-btn" type="button" data-mv="${path}" data-d="1" aria-label="${esc(tr('moveDown'))}">↓</button><button class="icon-btn" type="button" data-rm="${path}" aria-label="${esc(tr('remove'))}">✕</button></span>`;
   return `<div class="wf-step${st.type === 'loop' ? ' loop' : ''}">
-      <div class="wf-row"><span class="wf-no">${esc(path)}</span><select data-wfp="${path}" data-f="type" data-structural aria-label="${esc(tr('stepType'))}">${types}</select>${body}${tools}</div>
+      <div class="wf-row"><span class="wf-no">${esc(path)}</span>${types}${body}${tools}</div>
       ${st.type === 'loop' ? `<div class="wf-inner">${st.steps.map((x, i) => stepHtml(x, `${path}.${i + 1}`, true)).join('')}
         <button class="more" type="button" data-add="${path}">+ ${esc(tr('addStep'))}</button></div>` : ''}
     </div>`;
@@ -548,7 +565,7 @@ function renderWfEditor() {
     ${existing ? `<section class="panel"><h3>${esc(tr('runsTitle'))}</h3><div id="wfRuns">${runsHtml()}</div></section>` : ''}
     <div class="wf-form">
       <label class="field">${esc(tr('wfName'))}<input data-wf="name" class="mono" value="${esc(w.name)}" placeholder="my-workflow"${existing ? ' disabled' : ''}></label>
-      <label class="field">${esc(tr('wfWhere'))}<select data-wf="location"${existing ? ' disabled' : ''}>${locs.map((l) => `<option value="${esc(l)}"${ui.wf.location === l ? ' selected' : ''}>${esc(locationLabel(l))}</option>`).join('')}</select></label>
+      <div class="field">${esc(tr('wfWhere'))}${pickOne('wf:location', opts(locs, locationLabel), ui.wf.location, 'data-wf="location"', tr('wfWhere'), existing)}</div>
       <label class="field wide">${esc(tr('wfDesc'))}<textarea data-wf="description" placeholder="${esc(tr('wfDescPh'))}">${esc(w.description)}</textarea></label>
     </div>
     <section class="panel"><h3>${esc(tr('wfSteps'))}</h3>
@@ -929,6 +946,30 @@ async function loadInventory() {
 }
 
 // ---------- events ----------
+// Dropdown: pick a value, close outside clicks
+document.addEventListener('click', (e) => {
+  const pick = e.target.closest('[data-ms-pick]');
+  for (const d of document.querySelectorAll('details.ms[open]')) if (!d.contains(e.target) || pick) d.open = false;
+  if (!pick) return;
+  const ms = pick.closest('details.ms');
+  const value = pick.dataset.msPick;
+  const summary = ms.querySelector('summary');
+  summary.textContent = pick.textContent.replace(/^\u2713/, '');
+  for (const b of ms.querySelectorAll('[data-ms-pick]')) { const on = b === pick; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); b.querySelector('.mk').textContent = on ? '\u2713' : ''; }
+  onPick(ms, value);
+}, true);
+document.addEventListener('input', (e) => {
+  if (!e.target.matches?.('[data-ms-q]')) return;
+  const ms = e.target.closest('.ms');
+  const q = (msQuery[ms.dataset.ms] = e.target.value).toLowerCase();
+  for (const b of ms.querySelectorAll('[data-ms-text]')) b.hidden = !b.dataset.msText.includes(q);
+});
+// What a pick does, by the dropdown it came from
+function onPick(ms, value) {
+  if (ms.dataset.pick === 'sort') { ui.sort = value; return renderSide(); }
+  if (ui.wf && (ms.dataset.wf || ms.dataset.wfp)) return onWfInput({ dataset: ms.dataset, value, tagName: 'SELECT' });
+}
+
 document.addEventListener('click', async (e) => {
   const t = e.target.closest('button, a, [data-overlay]');
   if (!t) return;
@@ -1035,11 +1076,13 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  const openMs = document.querySelector('details.ms[open]');
+  if (openMs) { openMs.open = false; openMs.querySelector('summary').focus(); return; }
   if (modal) closeModal();
   else if (ui.peek) closePeek();
 });
 document.addEventListener('input', (e) => {
-  if (ui.wf && (e.target.dataset?.wf || e.target.dataset?.wfp) && e.target.tagName !== 'SELECT') return onWfInput(e.target);
+  if (ui.wf && (e.target.dataset?.wf || e.target.dataset?.wfp)) return onWfInput(e.target);
   if (e.target.id !== 'q') return;
   ui.q = e.target.value;
   renderSide();
@@ -1049,9 +1092,7 @@ document.addEventListener('input', (e) => {
   q.setSelectionRange(q.value.length, q.value.length);
 });
 document.addEventListener('change', (e) => {
-  if (ui.wf && (e.target.dataset?.wf || e.target.dataset?.wfp) && e.target.tagName === 'SELECT') return onWfInput(e.target);
   if (e.target.id === 'showOff') { ui.showOff = e.target.checked; renderSide(); }
-  if (e.target.id === 'sort') { ui.sort = e.target.value; renderSide(); }
   if (e.target.dataset.cand && modal?.type === 'projects') {
     if (e.target.checked) modal.picked.add(e.target.dataset.cand); else modal.picked.delete(e.target.dataset.cand);
     // Update the button only, so a path being typed below stays
