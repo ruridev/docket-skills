@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { lineDiff } from './disable.js';
+import { readJson, writeJson } from './store.js';
 
 export const MARK = '<!-- docket-workflow v1';
 const MAX_STEPS = 30;
@@ -208,14 +209,52 @@ export function save(w, location, hash, ctx) {
   if (p.error) return p;
   if (p.hash !== hash) return { error: 'conflict' };
   const old = current(p.file);
-  if (old != null) {
-    const dir = path.join(ctx.dataDir, 'snapshots');
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(dir, `skill-${w.name}-${stamp()}.md`), old, { mode: 0o600 });
-  }
-  fs.mkdirSync(path.dirname(p.file), { recursive: true });
-  const tmp = `${p.file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, p.text);
-  fs.renameSync(tmp, p.file);
+  if (old != null) keepSnapshot(w.name, location, old, ctx.dataDir);
+  writeAtomic(p.file, p.text);
   return { ok: true, file: p.file };
+}
+
+function writeAtomic(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, text);
+  fs.renameSync(tmp, file);
+}
+
+// ---------- earlier versions (shown in Settings › Undo) ----------
+// Each replaced SKILL.md is kept in data/snapshots, listed in skills.json with where it belongs.
+
+const snapIndex = (dataDir) => path.join(dataDir, 'snapshots', 'skills.json');
+const SNAP = /^skill-[a-z0-9-]{1,64}-[\w-]+\.md$/;
+
+function keepSnapshot(name, location, text, dataDir) {
+  const dir = path.join(dataDir, 'snapshots');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const snap = `skill-${name}-${stamp()}.md`;
+  fs.writeFileSync(path.join(dir, snap), text, { mode: 0o600 });
+  const list = readJson(snapIndex(dataDir), { snapshots: [] }).snapshots || [];
+  writeJson(snapIndex(dataDir), { snapshots: [{ snap, name, location, at: new Date().toISOString() }, ...list] });
+  return snap;
+}
+
+/** Earlier versions of workflow skills, newest first: [{ snap, name, location, at }]. */
+export function snapshotList(dataDir) {
+  return (readJson(snapIndex(dataDir), { snapshots: [] }).snapshots || []).filter((e) => SNAP.test(e.snap) && fs.existsSync(path.join(dataDir, 'snapshots', e.snap)));
+}
+
+/**
+ * Puts an earlier version back where it was. The place is worked out again (registered projects only),
+ * a skill written by hand there is never replaced, and the current file is kept as a snapshot first.
+ */
+export function snapshotRestore(snap, ctx) {
+  const entry = snapshotList(ctx.dataDir).find((e) => e.snap === snap);
+  if (!entry) return { error: 'not_found' };
+  const t = targetOf(entry.name, entry.location, ctx);
+  if (t.error) return t;
+  const text = fs.readFileSync(path.join(ctx.dataDir, 'snapshots', entry.snap), 'utf8');
+  const now = current(t.file);
+  if (now != null && !isWorkflowText(now)) return { error: 'not_workflow' };
+  if (now != null) keepSnapshot(entry.name, entry.location, now, ctx.dataDir);
+  writeAtomic(t.file, text);
+  return { ok: true, file: t.file };
 }

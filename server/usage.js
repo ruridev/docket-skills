@@ -40,7 +40,8 @@ const hasToolResult = (content) => Array.isArray(content) && content.some((b) =>
  */
 export const TOTALS_VERSION = 4;
 function emptyTotals() { return { v: TOTALS_VERSION, days: {}, last: {}, seqs: {}, marks: {}, sess: {} }; }
-const MARK_RE = /\[docket-(step|round|verdict|done) ([^\]\n]{1,40})\]/g;
+// A progress line is a line of its own: a mention inside a sentence (explaining them, say) is not one
+const MARK_RE = /^[ \t]*\[docket-(step|round|verdict|done) ([^\]\n]{1,40})\][ \t]*$/gm;
 
 function bucket(totals, day, key, who) {
   const d = (totals.days[day] ||= {});

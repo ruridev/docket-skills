@@ -436,7 +436,7 @@ function renderFlowsSide() {
   if (!flows || !inv) { side.innerHTML = `<div class="side-empty">${esc(tr('loading'))}</div>`; return; }
   const row = (f) => `<button class="row-btn flow-row${ui.flow === flowKey(f) ? ' on' : ''}" type="button" data-flow="${esc(flowKey(f))}">
       <span class="nm">${f.steps.map((id) => esc(nameOf(id))).join('<span class="arrow"> → </span>')}</span>
-      <span class="c">${esc(tr('nSessions', { n: f.sessions }))}</span></button>`;
+      ${f.madeAs ? `<span class="badge run">${esc(tr('made'))}</span>` : ''}<span class="c">${esc(tr('nSessions', { n: f.sessions }))}</span></button>`;
   const mine = flows.flows.filter((f) => f.kind === 'human');
   const inside = flows.flows.filter((f) => f.kind === 'inside');
   const scrolled = side.querySelector?.('.side-list')?.scrollTop || 0;
@@ -470,7 +470,9 @@ function renderFlowDetail() {
       ${kpi(tr('kMixed'), fmtN(f.mixed), tr('kMixedSub'))}
       ${kpi(tr('kLast'), fmtDay(f.last), '')}
     </div>
-    <div><button class="btn btn-primary" type="button" data-act="flowToWorkflow">${esc(tr('makeWorkflow'))}</button></div>
+    ${f.madeAs
+      ? `<div class="notice"><span>${esc(tr('madeAs', { name: f.madeAs.name }))}</span><button class="btn btn-sm" type="button" data-wfopen="${esc(f.madeAs.id)}">${esc(tr('openWorkflow'))}</button></div>`
+      : `<div><button class="btn btn-primary" type="button" data-act="flowToWorkflow">${esc(tr('makeWorkflow'))}</button></div>`}
     <div class="file"><div class="file-head"><span class="mono">${esc(f.draft.name)}/SKILL.md</span><span class="grow"></span><span>${esc(tr('draftNote'))}</span>
       <button class="btn btn-sm" type="button" data-act="copyDraft">${esc(tr('copyDraft'))}</button></div>
       <pre>${esc(f.draft.text)}</pre></div>`;
@@ -879,6 +881,8 @@ function restoreHtml() {
   return `<h3>${esc(tr('restore'))}</h3>
     <p>${esc(tr('restoreSkillsHelp'))}</p>
     ${r.skills.length ? `<div class="picks">${r.skills.map((e) => `<div class="pick"><span class="ttl mono">${esc(e.name)}</span><span class="small muted">${esc(new Date(e.at).toLocaleString(lang))}</span><button class="btn btn-sm" type="button" data-restore-skill="${esc(e.stored)}">${esc(tr('putBack'))}</button></div>`).join('')}</div>` : `<p>${esc(tr('nothingYet'))}</p>`}
+    <p>${esc(tr('restoreWfHelp'))}</p>
+    ${(r.workflows || []).length ? `<div class="picks">${r.workflows.map((x) => `<div class="pick"><span class="ttl mono">${esc(x.name)}</span><span class="small muted">${esc(x.location === 'user' ? '~/.claude' : x.location.split(/[\\/]/).pop())} \u00b7 ${esc(new Date(x.at).toLocaleString(lang))}</span><button class="btn btn-sm" type="button" data-restore-wf="${esc(x.snap)}">${esc(tr('putBack'))}</button></div>`).join('')}</div>` : `<p>${esc(tr('nothingYet'))}</p>`}
     <p>${esc(tr('restoreSnapsHelp'))}</p>
     ${r.snapshots.length ? `<div class="picks">${r.snapshots.map((x) => `<div class="pick"><span class="ttl mono">${esc(x.name)}</span><button class="btn btn-sm" type="button" data-restore-snap="${esc(x.name)}">${esc(tr('putBack'))}</button></div>`).join('')}</div>` : `<p>${esc(tr('nothingYet'))}</p>`}`;
 }
@@ -886,13 +890,15 @@ function restoreHtml() {
 async function loadRestore() {
   const [a, b] = await Promise.all([api('/api/disabled'), api('/api/snapshots')]);
   if (modal?.type !== 'settings') return;
-  modal.restore = { skills: a.ok ? a.data.skills : [], snapshots: b.ok ? b.data.snapshots : [] };
+  modal.restore = { skills: a.ok ? a.data.skills : [], snapshots: b.ok ? b.data.snapshots : [], workflows: b.ok ? b.data.skills || [] : [] };
   renderSettings();
 }
 
 async function restoreOne(kind, name) {
   const r = kind === 'skill'
     ? await api('/api/disabled/restore', { method: 'POST', body: { stored: name } })
+    : kind === 'wf'
+    ? await api(`/api/skill-snapshots/${encodeURIComponent(name)}/restore`, { method: 'POST' })
     : await api(`/api/snapshots/${encodeURIComponent(name)}/restore`, { method: 'POST' });
   if (r.status === 409) toast(tr('restoreExists'));
   else if (!r.ok) toast(tr('errGeneric', { message: r.data.error || r.status }));
@@ -1030,6 +1036,7 @@ document.addEventListener('click', async (e) => {
   if (d.togglePlugin) return openToggle(d.togglePlugin);
   if (d.restoreSkill) return restoreOne('skill', d.restoreSkill);
   if (d.restoreSnap) return restoreOne('snap', d.restoreSnap);
+  if (d.restoreWf) return restoreOne('wf', d.restoreWf);
   if (d.unreg) {
     await api('/api/projects', { method: 'DELETE', body: { path: d.unreg } });
     await openProjects();

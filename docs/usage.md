@@ -60,6 +60,7 @@ The history is read once in full, then only what was added since, at most every 
 - **Chained by you**: before most steps, you typed a prompt to call the next skill. These are the ones worth making into a single skill.
 - **Already chained inside a skill**: most of the time there was no prompt in between, so the earlier skill called the next one. It probably works as a workflow already. An arrow is green when an earlier step's text mentions the next skill.
 - Each candidate comes with a SKILL.md draft that runs the steps in order. It is made from a template, is never saved, and can be copied.
+- A candidate whose skills are already the skill and agent steps of a workflow you made, in the same order, is marked **made**, with a button to open that workflow.
 
 To know who chained what, docket-skills also keeps the order of calls per session: the skill, the time, and whether a prompt was typed before it. Nothing you typed is kept.
 
@@ -108,7 +109,7 @@ Run a workflow in Claude Code as usual (`/<name>`, in the terminal, the desktop 
 - skill and agent steps, and the round of a repeat, from the skills and agents Claude actually calls (a call goes to the next step that uses it; calling the first step of a repeat again starts its next round);
 - checks and the end, from short progress lines the workflow tells Claude to write (`[docket-verdict 2.2 FAIL]`, `[docket-done PASS]`, and `[docket-step 3]` when a step starts).
 
-Claude does not always write a progress line when it goes straight from one tool call to the next, so a step before the current one counts as passed through, and a run that ended in PASS went through every step.
+A progress line counts only on a line of its own, so mentioning one in a sentence does nothing. Claude does not always write a progress line when it goes straight from one tool call to the next, so a step before the current one counts as passed through, and a run that ended in PASS went through every step.
 
 Each call of a workflow is one run, so several sessions running the same workflow show up as separate runs. A run card shows the folder and git branch it runs in, whether you or `claude -p` started it, how long ago, and every step: not yet, in progress, passed through, or its verdict (PASS, FAIL, BLOCKED), with the round of a repeat. A run is:
 
@@ -141,5 +142,5 @@ The **Links** tab shows which items a skill, agent, command or instruction file 
 
 - **Switch off** (your own skills only) moves the skill's folder from `~/.claude/skills` to `data/disabled-skills/`. Nothing is deleted. A symlinked skill is moved as the link. Claude Code no longer sees it from the next session.
 - **Turn plugin off / on** changes that plugin's value in `enabledPlugins` in `~/.claude/settings.json`. You see the diff first. Only that one value is edited, so the rest of the file stays exactly as written. Right before writing, the file is read again: if it changed since the diff was made (Claude Code writes this file too), nothing is written and you see the new diff. The file is copied to `data/snapshots/` first.
-- **Settings › Undo** puts a skill back (unless something with its name is in its old place now) and puts a snapshot of `settings.json` back (keeping the current file as a snapshot too).
+- **Settings › Undo** puts a skill back (unless something with its name is in its old place now), puts an earlier version of a workflow skill back where it was (to `~/.claude` or a project still added), and puts a snapshot of `settings.json` back. Putting a file back keeps the current one as a snapshot too.
 - Project skills are shown only. Moving one would show as a deletion in that project's git repository.

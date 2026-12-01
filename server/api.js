@@ -8,10 +8,10 @@ import { UsageIndex, summarize } from './usage.js';
 import { diagnose, relations } from './checks.js';
 import { findFlows, draftSkill } from './flows.js';
 import { daysOf } from './usage.js';
-import { buildRuns } from './runs.js';
+import { buildRuns, flatSteps } from './runs.js';
 import { buildLive } from './live.js';
 import { measure } from './measure.js';
-import { normalize, parse as parseWorkflow, render as renderWorkflow, preview as previewWorkflow, save as saveWorkflow } from './workflow.js';
+import { normalize, parse as parseWorkflow, render as renderWorkflow, preview as previewWorkflow, save as saveWorkflow, snapshotList as workflowSnapshots, snapshotRestore as restoreWorkflowSnapshot } from './workflow.js';
 import { disableSkill, restoreSkill, disabledList, togglePreview, toggleApply, snapshotList, snapshotRestore } from './disable.js';
 import { loadPrices, validatePrices, savePrices, dollars } from './price.js';
 
@@ -103,7 +103,16 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       const range = ['7d', '30d', '90d', 'all'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '30d';
       const items = (last || rescan()).items;
       const since = range === 'all' ? '' : daysOf(range, usage.totals)[0];
-      const flows = findFlows({ totals: usage.totals, items, since }).map((f) => ({ ...f, draft: draftSkill(f, items) }));
+      // A candidate already made: a workflow whose skill and agent steps are these, in this order
+      const made = new Map();
+      for (const it of items) {
+        if (!it.workflow) continue;
+        const w = parseWorkflow(bodyOf(it));
+        const key = w && flatSteps(w.steps).filter((st) => st.type === 'skill' || st.type === 'agent').map((st) => st.ref).join('>');
+        if (key && !made.has(key)) made.set(key, { id: it.id, name: it.name });
+      }
+      const nameOf = (id) => { const t = items.find((i) => i.id === id); return t ? t.invoke || t.name : ''; };
+      const flows = findFlows({ totals: usage.totals, items, since }).map((f) => ({ ...f, draft: draftSkill(f, items), madeAs: made.get(f.steps.map(nameOf).join('>')) || null }));
       return { status: 200, body: { flows, range, progress: usage.progress } };
     }
     // ---------- workflow skills ----------
@@ -220,7 +229,13 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
         return { status: 200, body: r };
       }
     }
-    if (parts[0] === 'snapshots' && parts.length === 1 && m === 'GET') return { status: 200, body: { snapshots: snapshotList(dataDir) } };
+    if (parts[0] === 'snapshots' && parts.length === 1 && m === 'GET') return { status: 200, body: { snapshots: snapshotList(dataDir), skills: workflowSnapshots(dataDir) } };
+    if (parts[0] === 'skill-snapshots' && parts[1] && parts[2] === 'restore' && m === 'POST') {
+      const r = restoreWorkflowSnapshot(decodeURIComponent(parts[1]), { claudeDir, dataDir, projects: projects.all() });
+      if (r.error) return fail(r);
+      rescan();
+      return { status: 200, body: { ok: true } };
+    }
     if (parts[0] === 'snapshots' && parts[1] && parts[2] === 'restore' && m === 'POST') {
       const r = snapshotRestore(parts[1], { claudeDir, dataDir });
       if (r.error) return fail(r);

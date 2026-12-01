@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { normalize, render, parse, preview, save, targetOf } from '../server/workflow.js';
+import { normalize, render, parse, preview, save, targetOf, snapshotList, snapshotRestore } from '../server/workflow.js';
 import { tmpDir } from './helpers.js';
 
 const refs = { skill: new Set(['plan', 'review', 'create-pr', 'judge']), agent: new Set(['reviewer']) };
@@ -86,7 +86,7 @@ test('saving: a new file, an update with a snapshot, a conflict, and never over 
   const p3 = preview(w2, 'user', ctx);
   assert.equal(save(w2, 'user', p3.hash, ctx).ok, true);
   assert.equal(parse(fs.readFileSync(file, 'utf8')).created, saved.created, 'a later save keeps the first date');
-  assert.equal(fs.readdirSync(path.join(ctx.dataDir, 'snapshots')).length, 1);
+  assert.equal(fs.readdirSync(path.join(ctx.dataDir, 'snapshots')).filter((f) => f.endsWith('.md')).length, 1);
 
   fs.mkdirSync(path.join(ctx.claudeDir, 'skills', 'by-hand'));
   fs.writeFileSync(path.join(ctx.claudeDir, 'skills', 'by-hand', 'SKILL.md'), '---\nname: by-hand\n---\nmine\n');
@@ -99,4 +99,25 @@ test('a workflow saved before steps had "produces" still opens and saves the sam
   assert.deepEqual(errors, []);
   assert.equal(value.steps[0].produces, '');
   assert.doesNotMatch(render(value), /It must produce/);
+});
+
+test('an earlier version can be put back, where it was, keeping the current one too', () => {
+  const home = tmpDir('wf2');
+  const project = path.join(home, 'shop');
+  fs.mkdirSync(project, { recursive: true });
+  const ctx = { claudeDir: path.join(home, '.claude'), projects: [{ path: project }], dataDir: path.join(home, 'data') };
+  const w = normalize(wf, refs).value;
+  save(w, project, preview(w, project, ctx).hash, ctx);
+  const w2 = { ...w, description: 'Second.' };
+  save(w2, project, preview(w2, project, ctx).hash, ctx);
+  const list = snapshotList(ctx.dataDir);
+  assert.equal(list.length, 1);
+  assert.deepEqual([list[0].name, list[0].location], ['ship-it', project]);
+  assert.equal(snapshotRestore(list[0].snap, ctx).ok, true);
+  const file = path.join(project, '.claude', 'skills', 'ship-it', 'SKILL.md');
+  assert.equal(parse(fs.readFileSync(file, 'utf8')).description, w.description);
+  assert.equal(snapshotList(ctx.dataDir).length, 2, 'the version it replaced is kept');
+  // Not to a project that is no longer registered, and only names from the list
+  assert.equal(snapshotRestore(list[0].snap, { ...ctx, projects: [] }).error, 'location');
+  assert.equal(snapshotRestore('../../etc/passwd', ctx).error, 'not_found');
 });

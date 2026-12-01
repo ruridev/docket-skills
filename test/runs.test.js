@@ -121,3 +121,12 @@ test('a step line written before that step\'s own call keeps the call on that st
   const [h] = buildRuns({ totals, items: its, workflows: new Map([['W', wf2]]), now: NOW, mtimeOf: () => NOW });
   assert.equal(h.steps.find((s) => s.path === '2').round, '1/2');
 });
+
+test('a progress line counts only on a line of its own, not when mentioned in a sentence', () => {
+  const tot = { days: {}, last: {}, seqs: {}, marks: {}, sess: {} };
+  const st = { open: null, pending: null, file: '/f/M.jsonl' };
+  const base = { sessionId: 'M', cwd: '/w', entrypoint: 'cli', timestamp: '2026-12-01T10:00:00Z' };
+  feed(st, { ...base, type: 'assistant', requestId: 'a', message: { content: [{ type: 'text', text: 'Claude writes `[docket-step 1]` before each step, like [docket-verdict 2 PASS] here.' }] } }, tot);
+  feed(st, { ...base, type: 'assistant', requestId: 'b', message: { content: [{ type: 'text', text: 'Done.\n  [docket-verdict 2 PASS]  \n\n[docket-step 3]' }] } }, tot);
+  assert.deepEqual(tot.marks.M.map((x) => x.m), ['verdict 2 PASS', 'step 3']);
+});

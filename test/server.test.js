@@ -1,13 +1,17 @@
 // The HTTP guards: Host, Origin, the API header and the session.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import { startServer } from './helpers.js';
 import { makeHome } from './fixtures.js';
 
 let s;
+let home;
 before(async () => {
   const h = makeHome();
+  home = h;
   s = await startServer({ claudeDir: h.claudeDir, claudeJson: h.claudeJson });
 });
 after(() => s.stop());
@@ -108,4 +112,29 @@ test('measure answers only for workflow skills', async () => {
   const inv = await s.call('/api/inventory');
   const plain = inv.data.items.find((i) => i.name === 'release-notes');
   assert.equal((await s.call(`/api/workflows/${plain.id}/measure`)).status, 404);
+});
+
+test('a workflow candidate that is already a workflow says so', async () => {
+  // Three sessions where release-notes then create-pr were called by hand (the saved notes-then-pr has these steps)
+  const dir = path.join(home.claudeDir, 'projects', '-tmp-shop');
+  fs.mkdirSync(dir, { recursive: true });
+  const now = Date.now();
+  for (let i = 0; i < 3; i++) {
+    const at = (min) => new Date(now - (i * 60 + min) * 60_000).toISOString();
+    const base = { sessionId: `h${i}`, cwd: '/tmp/shop', entrypoint: 'cli' };
+    const lines = [
+      { ...base, timestamp: at(10), type: 'user', message: { content: 'notes please' } },
+      { ...base, timestamp: at(9), type: 'assistant', requestId: `a${i}`, message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'release-notes' } }] } },
+      { ...base, timestamp: at(8), type: 'user', message: { content: 'now the PR' } },
+      { ...base, timestamp: at(7), type: 'assistant', requestId: `b${i}`, message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'create-pr' } }] } },
+      { ...base, timestamp: at(6), type: 'assistant', requestId: `c${i}`, message: { content: [{ type: 'text', text: 'done' }] } },
+    ];
+    fs.writeFileSync(path.join(dir, `h${i}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  }
+  await s.call('/api/usage/reindex', { method: 'POST' });
+  for (let i = 0; i < 50 && (await s.call('/api/usage')).data.progress.running; i++) await new Promise((r) => setTimeout(r, 100));
+  const f = (await s.call('/api/flows?range=7d')).data.flows;
+  const c = f.find((x) => x.madeAs);
+  assert.ok(c, JSON.stringify(f));
+  assert.equal(c.madeAs.name, 'notes-then-pr');
 });
