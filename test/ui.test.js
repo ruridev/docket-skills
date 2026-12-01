@@ -1,0 +1,96 @@
+// Runs web/app.js against a tiny fake DOM and the real API on the fake home: every view renders
+// without throwing, and file text and names are escaped.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { startServer, writeTree, ROOT } from './helpers.js';
+import { makeHome } from './fixtures.js';
+
+let s;
+let h;
+before(async () => {
+  h = makeHome();
+  // A skill whose text tries to inject markup
+  writeTree(h.claudeDir, { 'skills/evil/SKILL.md': '---\nname: evil\ndescription: <img src=x onerror=alert(1)>\n---\n<script>alert(1)</script>\n' });
+  s = await startServer({ claudeDir: h.claudeDir, claudeJson: h.claudeJson });
+  await s.call('/api/projects', { method: 'POST', body: { path: h.project } });
+});
+after(() => s.stop());
+
+function fakeDom() {
+  const els = new Map();
+  const el = (id) => {
+    if (!els.has(id)) els.set(id, { id, innerHTML: '', textContent: '', title: '', value: '', dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, focus() {}, setSelectionRange() {} });
+    return els.get(id);
+  };
+  const document = {
+    documentElement: { lang: '', dataset: {} },
+    querySelector: (sel) => (sel.startsWith('#') ? el(sel.slice(1)) : null),
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+  };
+  return { document, els };
+}
+
+test('every view renders, and text from files is escaped', async () => {
+  const { document, els } = fakeDom();
+  const store = new Map();
+  const ctx = {
+    document, console, URLSearchParams, setTimeout: () => 0, clearTimeout: () => {},
+    navigator: { language: 'en' },
+    localStorage: { getItem: (k) => (k === 'docket-token' ? s.token : store.get(k) ?? null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
+    location: { reload() {} },
+    fetch: (p, opts = {}) => fetch(s.base + p, { ...opts, headers: { ...opts.headers, Cookie: s.cookie } }),
+    window: {},
+  };
+  ctx.window = ctx;
+  ctx.window.docketTheme = { current: () => '', apply() {} };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'web', 'i18n.js'), 'utf8'), ctx);
+  const app = fs.readFileSync(path.join(ROOT, 'web', 'app.js'), 'utf8')
+    // let the test call into the app
+    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
+  vm.runInContext(app, ctx);
+  const t = ctx.window.__t;
+  await t.loadInventory();
+  await t.loadUsage();
+  assert.ok(t.inv.items.length > 10);
+
+  for (const it of t.inv.items.filter((i) => i.kind !== 'hook')) {
+    t.ui.sel = it.id;
+    for (const tab of ['usage', 'content', 'rel']) { t.ui.tab = tab; t.renderDetail(); }
+  }
+  t.ui.sel = 'hook:SessionStart';
+  t.renderDetail();
+  assert.match(els.get('detail').innerHTML, /banner\.js/);
+  for (const kind of ['all', 'skill', 'hook', 'mcp']) { t.ui.kind = kind; t.renderSide(); }
+  t.ui.kind = 'all';
+  t.ui.q = 'tidy';
+  t.renderSide();
+  assert.match(els.get('side').innerHTML, /tidy-up/);
+  t.ui.q = '';
+
+  // Escaping: the description and the file text stay text
+  const evil = t.inv.items.find((i) => i.name === 'evil');
+  t.ui.sel = evil.id;
+  t.ui.tab = 'content';
+  t.renderDetail();
+  await new Promise((r) => setTimeout(r, 200)); // the body loads
+  t.renderDetail();
+  const html = els.get('detail').innerHTML + els.get('side').innerHTML;
+  assert.ok(!html.includes('<img src=x') && !html.includes('<script>alert'));
+  assert.match(els.get('detail').innerHTML, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+
+  // Dialogs
+  await t.openToggle('tidy@acme');
+  assert.match(els.get('modal').innerHTML, /tidy@acme&quot;: false|tidy@acme": false/);
+  t.ui.sel = t.inv.items.find((i) => i.source === 'user' && i.name === 'release-notes').id;
+  t.openDisable();
+  assert.match(els.get('modal').innerHTML, /release-notes/);
+  await t.openProjects();
+  assert.match(els.get('modal').innerHTML, /shop/);
+  t.openSettings();
+  for (const pane of ['theme', 'lang', 'prices', 'restore', 'account']) { t.modal.pane = pane; t.modal.prices = { models: {} }; t.modal.restore = { skills: [], snapshots: [] }; t.renderSettings(); }
+});

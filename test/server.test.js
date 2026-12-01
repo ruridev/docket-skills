@@ -68,3 +68,11 @@ test('usage answers with totals and reading progress; prices are checked before 
   assert.equal((await s.call('/api/prices', { method: 'PUT', body: { models: { 'm-1': { in: 3, out: 15, cw5: 3.75, cw1: 6, cr: 0.3 } } } })).status, 200);
   assert.equal((await s.call('/api/prices')).data.models['m-1'].out, 15);
 });
+
+test('switching off only accepts ids from the scan and installed plugins', async () => {
+  assert.equal((await s.call('/api/skills/0000deadbeef/disable', { method: 'POST' })).status, 404);
+  assert.equal((await s.call('/api/plugins/nope%40x/toggle-preview')).status, 404);
+  const p = await s.call('/api/plugins/tidy%40acme/toggle-preview');
+  assert.equal(p.status, 200);
+  assert.equal((await s.call('/api/plugins/tidy%40acme/toggle', { method: 'POST', body: { hash: 'stale', on: false } })).status, 409);
+});

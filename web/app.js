@@ -82,7 +82,7 @@ function renderSettings() {
       </span>`).join('')}</span>
       <span class="hint">${esc(tr(label))}</span></button>`).join('');
   const langs = Object.entries(LANGS).map(([id, label]) => `<button type="button" class="radio${lang === id ? ' on' : ''}" role="radio" aria-checked="${lang === id}" data-lang-pick="${id}"><span class="ring"></span>${esc(label)}</button>`).join('');
-  const panes = [['theme', 'theme'], ['lang', 'language'], ['prices', 'prices'], ['account', 'account']];
+  const panes = [['theme', 'theme'], ['lang', 'language'], ['prices', 'prices'], ['restore', 'restore'], ['account', 'account']];
   $('#modal').innerHTML = `<div class="overlay" data-overlay><section class="dlg settings-dlg" role="dialog" aria-modal="true" aria-label="${esc(tr('settings'))}">
     <div class="dlg-head"><h2>${esc(tr('settings'))}</h2><span class="grow"></span>
       <button class="icon-btn" type="button" data-act="close" aria-label="${esc(tr('close'))}">${closeIcon}</button></div>
@@ -96,6 +96,8 @@ function renderSettings() {
         ? `<h3>${esc(tr('language'))}</h3><p>${esc(tr('langHelp'))}</p><div class="radios" role="radiogroup" aria-label="${esc(tr('language'))}">${langs}</div>`
         : pane === 'prices'
         ? pricesHtml()
+        : pane === 'restore'
+        ? restoreHtml()
         : `<h3>${esc(tr('account'))}</h3><p>${esc(tr('signedInAs', { name: modal.user || '' }))}</p>
           <div><button class="btn" type="button" data-act="signOut">${esc(tr('signOut'))}</button></div>
           <p>${esc(tr('resetHelp'))}</p><p><code class="mono">node server/index.js --reset-password</code></p>`}
@@ -355,8 +357,159 @@ function relHtml(it) {
     <p class="muted small">${esc(tr('refsHelp'))}</p>`;
 }
 
-// Filled in by the switch-off code below.
-function actionHtml() { return ''; }
+// ---------- switching off ----------
+function actionHtml(it) {
+  if (it.kind === 'skill' && it.source === 'user') {
+    return `<button class="btn btn-danger" type="button" data-act="disable">${esc(tr('disable'))}</button><span>${esc(tr('disableNote'))}</span>`;
+  }
+  if (it.source === 'plugin') {
+    const p = inv.plugins.find((x) => x.key === it.owner);
+    return `<button class="btn${p?.enabled ? ' btn-danger' : ''}" type="button" data-toggle-plugin="${esc(it.owner)}">${esc(p?.enabled ? tr('pluginOff') : tr('pluginOn'))}</button><span>${esc(tr('pluginNote'))}</span>`;
+  }
+  if (it.kind === 'skill' && it.source === 'project') return `<span>${esc(tr('projectNote'))}</span>`;
+  return '';
+}
+
+function openDisable() {
+  const it = byId(ui.sel);
+  modal = { type: 'disable', id: it.id };
+  $('#modal').innerHTML = `<div class="overlay" data-overlay><section class="dlg conflict-dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <div class="dlg-head"><h2 id="dlgTitle">${esc(tr('disableTitle', { name: it.name }))}</h2></div>
+    <div class="dlg-body">
+      <p class="m0">${esc(tr('disableText'))}</p>
+      <pre class="log">${esc(it.dir)}</pre>
+      <div class="dlg-foot">
+        <button class="btn" type="button" data-act="close">${esc(tr('cancel'))}</button>
+        <button class="btn btn-primary" type="button" data-act="doDisable">${esc(tr('disable'))}</button>
+      </div></div></section></div>`;
+}
+
+async function doDisable() {
+  const r = await api(`/api/skills/${encodeURIComponent(modal.id)}/disable`, { method: 'POST' });
+  closeModal();
+  if (!r.ok) return toast(tr('errGeneric', { message: r.data.error || r.status }));
+  toast(tr('disabled'));
+  ui.sel = '';
+  await loadInventory();
+  loadUsage();
+}
+
+async function openToggle(key) {
+  const r = await api(`/api/plugins/${encodeURIComponent(key)}/toggle-preview`);
+  if (!r.ok) return toast(tr('errGeneric', { message: r.data.error || r.status }));
+  const p = inv.plugins.find((x) => x.key === key);
+  const counts = KINDS.map((k) => [k, inv.items.filter((i) => i.owner === key && i.kind === k).length]).filter(([, n]) => n).map(([k, n]) => `${tr(`k_${k}`)} ${n}`).join(' · ');
+  modal = { type: 'toggle', key, ...r.data };
+  $('#modal').innerHTML = `<div class="overlay" data-overlay><section class="dlg toggle-dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <div class="dlg-head"><h2 id="dlgTitle">${esc(tr(r.data.on ? 'toggleOnTitle' : 'toggleOffTitle', { name: p?.name || key }))}</h2></div>
+    <div class="dlg-body">
+      <p class="m0">${esc(tr(r.data.on ? 'toggleOnText' : 'toggleOffText', { what: counts }))}</p>
+      <div class="diff"><div class="file-head"><span class="mono">~/.claude/settings.json</span></div>
+        <pre>${r.data.diff.map((l) => (l.t === '…' ? '<span class="d-gap">…</span>' : `<span class="d-${l.t === '-' ? 'del' : l.t === '+' ? 'add' : 'ctx'}">${esc(l.t)} ${esc(l.s)}</span>`)).join('\n')}</pre></div>
+      <ul class="m0 hint muted"><li>${esc(tr('toggleCheck'))}</li><li>${esc(tr('toggleSnap'))}</li></ul>
+      <div class="dlg-foot">
+        <button class="btn" type="button" data-act="close">${esc(tr('cancel'))}</button>
+        <button class="btn btn-primary" type="button" data-act="doToggle">${esc(tr(r.data.on ? 'pluginOn' : 'pluginOff'))}</button>
+      </div></div></section></div>`;
+}
+
+async function doToggle() {
+  const { key, hash, on } = modal;
+  const r = await api(`/api/plugins/${encodeURIComponent(key)}/toggle`, { method: 'POST', body: { hash, on } });
+  if (r.status === 409) { toast(tr('toggleConflict')); return openToggle(key); }
+  closeModal();
+  if (!r.ok) return toast(tr('errGeneric', { message: r.data.error || r.status }));
+  toast(tr(on ? 'pluginTurnedOn' : 'pluginTurnedOff'));
+  await loadInventory();
+  loadUsage();
+}
+
+// Settings pane: put back what was switched off
+function restoreHtml() {
+  const r = modal.restore;
+  if (!r) return `<h3>${esc(tr('restore'))}</h3><p>${esc(tr('loading'))}</p>`;
+  return `<h3>${esc(tr('restore'))}</h3>
+    <p>${esc(tr('restoreSkillsHelp'))}</p>
+    ${r.skills.length ? `<div class="picks">${r.skills.map((e) => `<div class="pick"><span class="ttl mono">${esc(e.name)}</span><span class="small muted">${esc(new Date(e.at).toLocaleString(lang))}</span><button class="btn btn-sm" type="button" data-restore-skill="${esc(e.stored)}">${esc(tr('putBack'))}</button></div>`).join('')}</div>` : `<p>${esc(tr('nothingYet'))}</p>`}
+    <p>${esc(tr('restoreSnapsHelp'))}</p>
+    ${r.snapshots.length ? `<div class="picks">${r.snapshots.map((x) => `<div class="pick"><span class="ttl mono">${esc(x.name)}</span><button class="btn btn-sm" type="button" data-restore-snap="${esc(x.name)}">${esc(tr('putBack'))}</button></div>`).join('')}</div>` : `<p>${esc(tr('nothingYet'))}</p>`}`;
+}
+
+async function loadRestore() {
+  const [a, b] = await Promise.all([api('/api/disabled'), api('/api/snapshots')]);
+  if (modal?.type !== 'settings') return;
+  modal.restore = { skills: a.ok ? a.data.skills : [], snapshots: b.ok ? b.data.snapshots : [] };
+  renderSettings();
+}
+
+async function restoreOne(kind, name) {
+  const r = kind === 'skill'
+    ? await api('/api/disabled/restore', { method: 'POST', body: { stored: name } })
+    : await api(`/api/snapshots/${encodeURIComponent(name)}/restore`, { method: 'POST' });
+  if (r.status === 409) toast(tr('restoreExists'));
+  else if (!r.ok) toast(tr('errGeneric', { message: r.data.error || r.status }));
+  else toast(tr('restored'));
+  await loadRestore();
+  await loadInventory();
+  loadUsage();
+}
+
+// ---------- projects ----------
+async function openProjects() {
+  modal = { type: 'projects', data: null, picked: new Set(), error: '' };
+  renderProjects();
+  const r = await api('/api/projects');
+  if (modal?.type === 'projects' && r.ok) { modal.data = r.data; renderProjects(); }
+}
+
+function setupText(h) {
+  const parts = [];
+  if (h.skills) parts.push(`.claude/skills ${h.skills}`);
+  if (h.agents) parts.push(`agents ${h.agents}`);
+  if (h.commands) parts.push(`commands ${h.commands}`);
+  if (h.settings) parts.push('settings.json');
+  if (h.mcp) parts.push('.mcp.json');
+  parts.push(...h.docs);
+  return parts.join(' · ');
+}
+
+function renderProjects() {
+  const d = modal.data;
+  const reg = new Set((d?.projects || []).map((p) => p.path));
+  const extra = (d?.projects || []).filter((p) => !d.candidates.some((c) => c.path === p.path));
+  $('#modal').innerHTML = `<div class="overlay" data-overlay><section class="dlg projects-dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <div class="dlg-head"><h2 id="dlgTitle">${esc(tr('projects'))}</h2><span class="grow"></span>
+      <button class="icon-btn" type="button" data-act="close" aria-label="${esc(tr('close'))}">${closeIcon}</button></div>
+    <div class="dlg-body">
+      <p class="m0 muted hint">${esc(tr('projectsHelp'))}</p>
+      ${!d ? `<p>${esc(tr('loading'))}</p>` : `<div class="cands">
+        ${[...d.candidates, ...extra.map((p) => ({ path: p.path, setup: null, lastUsed: null }))].map((c) => {
+          const on = reg.has(c.path);
+          return `<label class="cand"><input type="checkbox" data-cand="${esc(c.path)}"${on ? ' checked disabled' : modal.picked.has(c.path) ? ' checked' : ''}>
+            <span class="grow"><span class="mono">${esc(c.path)}</span><span class="small muted">${esc(c.setup ? setupText(c.setup) : '')}</span></span>
+            ${on ? `<button class="btn btn-sm" type="button" data-unreg="${esc(c.path)}">${esc(tr('unregister'))}</button>` : ''}
+            <span class="small muted when">${esc(c.lastUsed ? fmtDay(c.lastUsed) : '')}</span></label>`;
+        }).join('') || `<p class="muted">${esc(tr('noCandidates'))}</p>`}
+        ${d.worktrees ? `<p class="small muted m0">${esc(tr('worktreesHidden', { n: d.worktrees }))}</p>` : ''}
+      </div>`}
+      <label class="field">${esc(tr('typePath'))}
+        <span class="chips"><input id="projPath" class="mono" placeholder="/path/to/project" style="flex:1 1 auto"><button class="btn" type="button" data-act="addPath">${esc(tr('add'))}</button></span></label>
+      ${modal.error ? `<p class="note err">${esc(modal.error)}</p>` : ''}
+      <div class="dlg-foot">
+        <button class="btn" type="button" data-act="close">${esc(tr('cancel'))}</button>
+        <button class="btn btn-primary" type="button" data-act="regPicked"${modal.picked.size ? '' : ' disabled'}>${esc(tr('registerN', { n: modal.picked.size }))}</button>
+      </div></div></section></div>`;
+}
+
+async function registerProjects(paths) {
+  for (const p of paths) {
+    const r = await api('/api/projects', { method: 'POST', body: { path: p } });
+    if (!r.ok) { modal.error = tr(r.data.error === 'missing' ? 'errNoFolder' : 'errPath'); return renderProjects(); }
+  }
+  closeModal();
+  await loadInventory();
+  loadUsage();
+}
 
 // ---------- summary and period ----------
 function renderRanges() {
@@ -400,6 +553,16 @@ document.addEventListener('click', async (e) => {
   const d = t.dataset;
   if (t.id === 'settingsBtn') return openSettings();
   if (t.id === 'reloadBtn') { await loadInventory(); return loadUsage(); }
+  if (t.id === 'projectsBtn') return openProjects();
+  if (d.togglePlugin) return openToggle(d.togglePlugin);
+  if (d.restoreSkill) return restoreOne('skill', d.restoreSkill);
+  if (d.restoreSnap) return restoreOne('snap', d.restoreSnap);
+  if (d.unreg) {
+    await api('/api/projects', { method: 'DELETE', body: { path: d.unreg } });
+    await openProjects();
+    await loadInventory();
+    return loadUsage();
+  }
   if (d.sel) { ui.sel = d.sel; renderSide(); return renderDetail(); }
   if (d.group) { ui.open[d.group] = !ui.open[d.group]; saveJson('docket-skills-open', ui.open); return renderSide(); }
   if (d.more) { ui.more[d.more] = !ui.more[d.more]; return renderSide(); }
@@ -409,6 +572,7 @@ document.addEventListener('click', async (e) => {
   if (d.copy) { try { await navigator.clipboard.writeText(d.copy); toast(tr('copied')); } catch { toast(d.copy); } return; }
   if (d.pane && modal?.type === 'settings') {
     modal.pane = d.pane;
+    if (d.pane === 'restore') loadRestore();
     if (d.pane === 'prices' && !modal.prices) api('/api/prices').then((r) => { if (modal?.type === 'settings' && r.ok) { modal.prices = r.data; renderSettings(); } });
     return renderSettings();
   }
@@ -424,6 +588,15 @@ document.addEventListener('click', async (e) => {
     case 'close': return closeModal();
     case 'signOut': await api('/api/auth/logout', { method: 'POST' }); return location.reload();
     case 'savePrices': return savePrices();
+    case 'disable': return openDisable();
+    case 'doDisable': return doDisable();
+    case 'doToggle': return doToggle();
+    case 'regPicked': return registerProjects([...modal.picked]);
+    case 'addPath': {
+      const v = $('#projPath').value.trim();
+      if (v) return registerProjects([v]);
+      return;
+    }
     default:
   }
 });
@@ -440,6 +613,13 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.id === 'showOff') { ui.showOff = e.target.checked; renderSide(); }
   if (e.target.id === 'sort') { ui.sort = e.target.value; renderSide(); }
+  if (e.target.dataset.cand && modal?.type === 'projects') {
+    if (e.target.checked) modal.picked.add(e.target.dataset.cand); else modal.picked.delete(e.target.dataset.cand);
+    // Update the button only, so a path being typed below stays
+    const b = $('[data-act="regPicked"]');
+    b.disabled = !modal.picked.size;
+    b.textContent = tr('registerN', { n: modal.picked.size });
+  }
 });
 
 function render() {

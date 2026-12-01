@@ -6,6 +6,7 @@ import { Projects, readJson } from './store.js';
 import { scan, bodyOf } from './scan.js';
 import { UsageIndex, summarize } from './usage.js';
 import { diagnose, relations } from './checks.js';
+import { disableSkill, restoreSkill, disabledList, togglePreview, toggleApply, snapshotList, snapshotRestore } from './disable.js';
 import { loadPrices, validatePrices, savePrices, dollars } from './price.js';
 
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
@@ -105,6 +106,46 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
         savePrices(dataDir, v.value);
         return { status: 200, body: { ok: true } };
       }
+    }
+
+    // ---------- switching off (each step can be undone) ----------
+    const fail = (r) => ({ status: r.error === 'not_found' || r.error === 'gone' ? 404 : r.error === 'exists' || r.error === 'conflict' ? 409 : 400, body: { error: r.error } });
+    if (parts[0] === 'skills' && parts[1] && parts[2] === 'disable' && m === 'POST') {
+      const it = find(parts[1]);
+      if (!it) return { status: 404, body: { error: 'not_found' } };
+      const r = disableSkill(it, { claudeDir, dataDir });
+      if (r.error) return fail(r);
+      rescan();
+      return { status: 200, body: r };
+    }
+    if (parts[0] === 'disabled' && parts.length === 1 && m === 'GET') return { status: 200, body: { skills: disabledList(dataDir) } };
+    if (parts[0] === 'disabled' && parts[1] === 'restore' && m === 'POST') {
+      const r = restoreSkill(String((await readBody(req)).stored || ''), { claudeDir, dataDir });
+      if (r.error) return fail(r);
+      rescan();
+      return { status: 200, body: r };
+    }
+    if (parts[0] === 'plugins' && parts[1] && (parts[2] === 'toggle-preview' || parts[2] === 'toggle')) {
+      const key = decodeURIComponent(parts[1]);
+      // Only a plugin that is installed
+      if (!(last || rescan()).plugins.some((p) => p.key === key)) return { status: 404, body: { error: 'not_found' } };
+      if (parts[2] === 'toggle-preview' && m === 'GET') {
+        const r = togglePreview(key, { claudeDir });
+        return r.error ? fail(r) : { status: 200, body: r };
+      }
+      if (parts[2] === 'toggle' && m === 'POST') {
+        const r = toggleApply(key, await readBody(req), { claudeDir, dataDir });
+        if (r.error) return fail(r);
+        rescan();
+        return { status: 200, body: r };
+      }
+    }
+    if (parts[0] === 'snapshots' && parts.length === 1 && m === 'GET') return { status: 200, body: { snapshots: snapshotList(dataDir) } };
+    if (parts[0] === 'snapshots' && parts[1] && parts[2] === 'restore' && m === 'POST') {
+      const r = snapshotRestore(parts[1], { claudeDir, dataDir });
+      if (r.error) return fail(r);
+      rescan();
+      return { status: 200, body: r };
     }
 
     if (parts[0] === 'projects' && parts.length === 1) {
