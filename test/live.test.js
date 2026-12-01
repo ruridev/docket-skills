@@ -1,0 +1,39 @@
+// Running now: sessions inside a skill call, written to recently; one entry per session.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildLive, ACTIVE_MS, SHOW_MS } from '../server/live.js';
+
+const NOW = Date.parse('2026-12-02T10:00:00Z');
+const at = (min) => new Date(NOW - min * 60_000).toISOString();
+const items = [
+  { id: 'R', kind: 'skill', source: 'user', name: 'review', invoke: 'review', dir: '/s/review' },
+  { id: 'F', kind: 'skill', source: 'user', name: 'fix', invoke: 'fix', dir: '/s/fix' },
+];
+
+test('sessions inside a call: running, idle, too old to show, and a subagent file merged', () => {
+  const files = {
+    '/p/A.jsonl': { open: { sid: 'A', at: at(10) } },
+    '/p/A/subagents/x.jsonl': { open: { sid: 'A', at: at(8) } },
+    '/p/B.jsonl': { open: { sid: 'B', at: at(20) } },
+    '/p/C.jsonl': { open: { sid: 'C', at: at(90) } },
+    '/p/D.jsonl': { open: null }, // a prompt was typed after its last call
+  };
+  const mt = { '/p/A.jsonl': NOW - 5 * 60_000, '/p/A/subagents/x.jsonl': NOW - 30_000, '/p/B.jsonl': NOW - 10 * 60_000, '/p/C.jsonl': NOW - SHOW_MS - 1, '/p/D.jsonl': NOW };
+  const totals = {
+    seqs: {
+      A: [{ k: 'dir:/s/review', at: at(60) }, { k: 'dir:/s/review', at: at(10) }, { k: 'dir:/s/fix', at: at(9) }, { k: 'dir:/s/fix', at: at(8) }],
+      B: [{ k: 'skill:gone-now', at: at(20) }],
+    },
+    sess: { A: { cwd: 'shop', branch: 'feat', who: 'human' }, B: { cwd: 'blog', who: 'auto' } },
+  };
+  const runs = [{ sid: 'A', start: at(10), state: 'running', steps: [] }];
+  const live = buildLive({ files, totals, items, runs, now: NOW, mtimeOf: (f) => mt[f] });
+  assert.deepEqual(live.map((e) => [e.sid, e.state]), [['A', 'active'], ['B', 'idle']]);
+  const a = live[0];
+  assert.deepEqual(a.calls.map((c) => c.name), ['review', 'fix'], 'only calls since the prompt, a repeat once');
+  assert.equal(a.last, new Date(NOW - 30_000).toISOString(), 'the subagent wrote last');
+  assert.equal(a.run.sid, 'A');
+  assert.deepEqual([a.cwd, a.branch, a.who], ['shop', 'feat', 'human']);
+  assert.deepEqual(live[1].calls, [{ id: null, name: 'gone-now' }]);
+  assert.ok(NOW - (NOW - 10 * 60_000) > ACTIVE_MS);
+});

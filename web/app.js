@@ -19,6 +19,7 @@ let inv = null; // { items, plugins, projects, scannedAt }
 let usage = null; // { items: { id: totals }, ... } from /api/usage
 let flows = null; // { flows: [...] } from /api/flows
 let runs = []; // runs of workflow skills, from /api/runs
+let live = null; // sessions inside a skill call now, from /api/live
 const ui = {
   view: 'list', flow: '', // the list, or workflow candidates
   peek: null, // { id, tab }: an item shown in the side panel
@@ -215,6 +216,7 @@ function alertText(found) {
 
 // ---------- sidebar ----------
 function renderSide() {
+  if (ui.view === 'live') return renderLiveSide();
   if (ui.view === 'flows') return renderFlowsSide();
   if (ui.view === 'workflows') return renderWfSide();
   const side = $('#side');
@@ -260,6 +262,7 @@ function renderSide() {
 
 // ---------- detail ----------
 function renderDetail() {
+  if (ui.view === 'live') return renderLive();
   if (ui.view === 'flows') return renderFlowDetail();
   if (ui.view === 'workflows') return renderWfEditor();
   const box = $('#detail');
@@ -398,7 +401,7 @@ const flowKey = (f) => f.steps.join('>');
 const nameOf = (id) => { const t = byId(id); return t ? t.invoke || t.name : '?'; };
 
 function renderViews() {
-  $('#views').innerHTML = `<div class="seg" role="group" aria-label="${esc(tr('view'))}">${[['list', 'vList'], ['flows', 'vFlows'], ['workflows', 'vWorkflows']].map(([v, l]) => `<button type="button" class="${ui.view === v ? 'on' : ''}" data-view="${v}" aria-pressed="${ui.view === v}">${esc(tr(l))}</button>`).join('')}</div>`;
+  $('#views').innerHTML = `<div class="seg" role="group" aria-label="${esc(tr('view'))}">${[['list', 'vList'], ['flows', 'vFlows'], ['workflows', 'vWorkflows'], ['live', 'vLive']].map(([v, l]) => `<button type="button" class="${ui.view === v ? 'on' : ''}" data-view="${v}" aria-pressed="${ui.view === v}">${esc(tr(l))}${v === 'live' && live?.length ? ` <span class="seg-n${live.some((e) => e.state === 'active') ? ' on' : ''}">${live.length}</span>` : ''}</button>`).join('')}</div>`;
 }
 
 async function loadFlows() {
@@ -648,9 +651,10 @@ function runsHtml() {
       <div class="run-head"><span class="badge rs-${r.state}">${esc(tr(`rs_${r.state}`))}${r.result ? ` · ${esc(r.result)}` : ''}</span>
         <span class="mono">${esc([r.cwd, r.branch].filter(Boolean).join(' · ') || r.sid.slice(0, 8))}</span>
         <span class="small muted">${esc(r.who === 'auto' ? tr('who_auto') : tr('who_human'))} · ${esc(tr('startedAgo', { t: fmtAgo(r.start) }))}${r.state === 'stale' ? ` · ${esc(tr('quietFor', { t: fmtAgo(r.last) }))}` : ''}</span></div>
-      <ol class="run-steps">${r.steps.map((s) => `<li class="rst-${s.status}" style="padding-left:${(s.path.split('.').length - 1) * 20}px"><span class="ic" aria-hidden="true">${STEP_ICON[s.status]}</span><span class="pn">${esc(s.path)}</span><span class="lb">${esc(stepLabel(s))}</span>${s.round ? `<span class="small muted">${esc(tr('roundOf', { r: s.round }))}</span>` : ''}<span class="sr">${esc(tr(`ss_${s.status}`))}</span></li>`).join('')}</ol>
+      ${runStepsHtml(r)}
     </div>`).join('')}</div>`;
 }
+const runStepsHtml = (r) => `<ol class="run-steps">${r.steps.map((s) => `<li class="rst-${s.status}" style="padding-left:${(s.path.split('.').length - 1) * 20}px"><span class="ic" aria-hidden="true">${STEP_ICON[s.status]}</span><span class="pn">${esc(s.path)}</span><span class="lb">${esc(stepLabel(s))}</span>${s.round ? `<span class="small muted">${esc(tr('roundOf', { r: s.round }))}</span>` : ''}<span class="sr">${esc(tr(`ss_${s.status}`))}</span></li>`).join('')}</ol>`;
 let runsTimer = 0;
 async function loadRuns() {
   clearTimeout(runsTimer);
@@ -661,6 +665,46 @@ async function loadRuns() {
   const box = $('#wfRuns');
   if (box) box.innerHTML = runsHtml();
   runsTimer = setTimeout(loadRuns, 3000);
+}
+
+// ---------- running now: sessions inside a skill call ----------
+function renderLiveSide() {
+  const side = $('#side');
+  if (!live) { side.innerHTML = `<div class="side-empty">${esc(tr('loading'))}</div>`; return; }
+  // How many sessions are in each skill now
+  const count = new Map();
+  for (const e of live) for (const c of new Set(e.calls.map((x) => x.name))) count.set(c, (count.get(c) || 0) + 1);
+  side.innerHTML = `<div class="side-tools"><p class="m0 small muted">${esc(tr('liveHelp'))}</p></div>
+    <nav class="side-list" aria-label="${esc(tr('vLive'))}"><section class="grp-wrap"><div class="grp" role="heading" aria-level="2">${esc(tr('liveBySkill'))}<span class="grow"></span><span class="n">${fmtN(count.size)}</span></div>
+      <div class="grp-body">${[...count].sort((a, b) => b[1] - a[1]).map(([name, n]) => {
+        const it = inv?.items.find((i) => (i.invoke || i.name) === name);
+        return `<button class="row-btn" type="button"${it ? ` data-goto="${it.id}"` : ' disabled'}><span class="nm">${esc(name)}</span><span class="c">${esc(tr('nSessions', { n }))}</span></button>`;
+      }).join('') || `<div class="side-empty">${esc(tr('liveNone'))}</div>`}</div></section></nav>`;
+}
+
+function renderLive() {
+  const box = $('#detail');
+  if (!live) { box.innerHTML = `<div class="empty-d">${esc(tr('loading'))}</div>`; return; }
+  box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line"><h1>${esc(tr('vLiveTitle'))}</h1></div>
+      <p>${esc(tr('liveLong'))}</p></div></div>
+    ${live.length ? `<div class="runs">${live.map((e) => `<div class="run-card st-${e.state === 'active' ? 'running' : 'stale'}">
+      <div class="run-head"><span class="badge ${e.state === 'active' ? 'rs-running' : 'rs-stale'}">${esc(tr(e.state === 'active' ? 'lvActive' : 'lvIdle'))}</span>
+        <span class="mono">${esc([e.cwd, e.branch].filter(Boolean).join(' · ') || e.sid.slice(0, 8))}</span>
+        <span class="small muted">${esc(e.who === 'auto' ? tr('who_auto') : tr('who_human'))} · ${esc(tr('startedAgo', { t: fmtAgo(e.start) }))}${e.state === 'idle' ? ` · ${esc(tr('quietFor', { t: fmtAgo(e.last) }))}` : ''}</span></div>
+      <div class="flow-chain">${e.calls.map((c, i) => `${i ? '<span class="flow-arrow">→</span>' : ''}${c.id ? `<button class="flow-step${i === e.calls.length - 1 ? ' on' : ''}" type="button" data-goto="${c.id}">${esc(c.name)}</button>` : `<span class="flow-step">${esc(c.name)}</span>`}`).join('')}</div>
+      ${e.run ? runStepsHtml(e.run) : ''}
+    </div>`).join('')}</div>` : `<div class="empty-d">${esc(tr('liveNoneLong'))}</div>`}`;
+}
+
+// Every 3 seconds while the view is open; every 10 otherwise, for the count in the header
+let liveTimer = 0;
+async function loadLive() {
+  clearTimeout(liveTimer);
+  const r = await api('/api/live');
+  if (r.ok) live = r.data.live;
+  renderViews();
+  if (ui.view === 'live') { renderSide(); renderDetail(); }
+  liveTimer = setTimeout(loadLive, ui.view === 'live' ? 3000 : 10000);
 }
 
 let usageTimer = 0;
@@ -914,6 +958,7 @@ document.addEventListener('click', async (e) => {
     ui.peek = null;
     renderPeek();
     if (ui.view === 'workflows') loadRuns();
+    if (ui.view === 'live') loadLive();
     renderViews(); renderSide(); renderDetail();
     return ui.view === 'flows' ? loadFlows() : undefined;
   }
@@ -1025,4 +1070,4 @@ function render() {
 }
 
 render();
-loadInventory().then(loadUsage);
+loadInventory().then(() => { loadUsage(); loadLive(); });

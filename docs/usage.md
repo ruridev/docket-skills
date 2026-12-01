@@ -44,6 +44,15 @@ docket-skills reads your session history in `~/.claude/projects/` and counts:
 
 The history is read once in full, then only what was added since, at most every 20 seconds while the page asks. Only daily totals are kept, in `data/usage/`: never prompts, skill arguments or replies.
 
+## Running now
+
+**Running** (in the header) shows the sessions that are using a skill right now, refreshed every 3 seconds while it is open; the number on the tab is refreshed every 10 seconds. docket-skills never starts Claude: run skills in Claude Code as usual, and they show up here.
+
+- A session is shown when it called a skill since its last prompt and its session file was written in the last 30 minutes. Written in the last 2 minutes: **Running**; otherwise **Idle** (for example waiting for your answer).
+- Each card shows the folder and git branch, you or `claude -p`, when it started, and the skills called since the last prompt, in order; the last one is the one in use. Press a skill to see its details in the side panel.
+- A workflow skill also shows its steps (see [Runs](#runs)).
+- The list on the left counts the sessions in each skill.
+
 ## Workflow candidates
 
 **Workflow candidates** (in the header) lists skills you called in the same order, within one session, in 3 sessions or more in the chosen period. Runs are 2 to 4 calls long; a call repeated right away counts once, and a run inside a longer one that appears just as often is left out.

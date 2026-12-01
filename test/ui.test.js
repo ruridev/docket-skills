@@ -51,7 +51,7 @@ test('every view renders, and text from files is escaped', async () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'web', 'i18n.js'), 'utf8'), ctx);
   const app = fs.readFileSync(path.join(ROOT, 'web', 'app.js'), 'utf8')
     // let the test call into the app
-    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
+    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
   vm.runInContext(app, ctx);
   const t = ctx.window.__t;
   await t.loadInventory();
@@ -133,6 +133,13 @@ test('every view renders, and text from files is escaped', async () => {
   // Its runs panel: none yet, and it says how to start one
   await t.loadRuns();
   assert.match(t.runsHtml(), /notes-flow/);
+  t.ui.view = 'list';
+
+  // Running now: nothing in the fake home, and the view still draws
+  t.ui.view = 'live';
+  await t.loadLive();
+  assert.match(els.get('detail').innerHTML, /No session is using a skill|liveNoneLong/);
+  assert.match(els.get('views').innerHTML, /data-view="live"/);
   t.ui.view = 'list';
 
   // Dialogs

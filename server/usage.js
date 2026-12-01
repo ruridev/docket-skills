@@ -143,7 +143,8 @@ function settle(st, totals, key) {
   if (p.proj) k.proj[p.proj] = (k.proj[p.proj] || 0) + 1;
   if (!totals.last[key] || totals.last[key].at < p.at) totals.last[key] = { at: p.at, who: p.who };
   if (p.sid) ((totals.seqs ||= {})[p.sid] ||= []).push({ k: key, at: p.at, h: p.h });
-  if (!st.open) st.open = { key, day: p.day, who: p.who, reqs: p.req ? [p.req] : [] };
+  // sid and at: which session is inside a call right now, since when (for the live view)
+  if (!st.open) st.open = { key, day: p.day, who: p.who, reqs: p.req ? [p.req] : [], sid: p.sid, at: p.at };
 }
 
 // Most lines are tool output and replies. Only these can matter, so the rest skip JSON.parse.

@@ -96,3 +96,10 @@ test('workflows: preview shows the text and errors, save writes it, and it can b
   const plain = inv.data.items.find((i) => i.name === 'release-notes');
   assert.equal((await s.call(`/api/workflows/${plain.id}`)).status, 404);
 });
+
+test('live and runs answer even with no history', async () => {
+  const l = await s.call('/api/live');
+  assert.equal(l.status, 200);
+  assert.deepEqual(l.data.live, []);
+  assert.deepEqual((await s.call('/api/runs')).data.runs, []);
+});

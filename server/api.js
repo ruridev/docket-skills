@@ -9,6 +9,7 @@ import { diagnose, relations } from './checks.js';
 import { findFlows, draftSkill } from './flows.js';
 import { daysOf } from './usage.js';
 import { buildRuns } from './runs.js';
+import { buildLive } from './live.js';
 import { normalize, parse as parseWorkflow, render as renderWorkflow, preview as previewWorkflow, save as saveWorkflow } from './workflow.js';
 import { disableSkill, restoreSkill, disabledList, togglePreview, toggleApply, snapshotList, snapshotRestore } from './disable.js';
 import { loadPrices, validatePrices, savePrices, dollars } from './price.js';
@@ -136,13 +137,22 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       return { status: 200, body: { ok: true } };
     }
 
-    if (parts[0] === 'runs' && parts.length === 1 && m === 'GET') {
-      await freshen(3_000);
-      const items = (last || rescan()).items;
+    // ---------- what runs now (read every few seconds by the page) ----------
+    const mtimeOf = (file) => { try { return file ? fs.statSync(file).mtimeMs : 0; } catch { return 0; } };
+    const runsNow = (items) => {
       const workflows = new Map();
       for (const it of items) if (it.workflow) { const w = parseWorkflow(bodyOf(it)); if (w) workflows.set(it.id, w); }
-      const mtimeOf = (file) => { try { return file ? fs.statSync(file).mtimeMs : 0; } catch { return 0; } };
-      return { status: 200, body: { runs: buildRuns({ totals: usage.totals, items, workflows, mtimeOf }), progress: usage.progress } };
+      return buildRuns({ totals: usage.totals, items, workflows, mtimeOf });
+    };
+    if (parts[0] === 'runs' && parts.length === 1 && m === 'GET') {
+      await freshen(3_000);
+      return { status: 200, body: { runs: runsNow((last || rescan()).items), progress: usage.progress } };
+    }
+    if (parts[0] === 'live' && parts.length === 1 && m === 'GET') {
+      await freshen(3_000);
+      const items = (last || rescan()).items;
+      const live = buildLive({ files: usage.files, totals: usage.totals, items, runs: runsNow(items), mtimeOf });
+      return { status: 200, body: { live, progress: usage.progress } };
     }
 
     if (parts[0] === 'usage' && parts[1] === 'reindex' && m === 'POST') {
