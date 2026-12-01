@@ -77,8 +77,8 @@ function skillsIn(dir, base) {
   for (const name of list(dir)) {
     const file = path.join(dir, name, 'SKILL.md');
     if (!isFile(file)) continue;
-    const fm = frontmatter(readHead(file)) || {};
-    out.push({ ...base, kind: 'skill', name, path: file, dir: path.join(dir, name), fm, description: fm.description || '' });
+    const fm = frontmatter(readHead(file));
+    out.push({ ...base, kind: 'skill', name, path: file, dir: path.join(dir, name), fm, description: fm?.description || '' });
   }
   return out;
 }
@@ -91,10 +91,10 @@ function markdownIn(dir, kind, base) {
       const p = path.join(d, f);
       if (isDir(p)) walk(p, prefix ? `${prefix}:${f}` : f);
       else if (f.endsWith('.md')) {
-        const fm = frontmatter(readHead(p)) || {};
+        const fm = frontmatter(readHead(p));
         const stem = f.slice(0, -3);
-        const name = kind === 'agent' ? fm.name || stem : prefix ? `${prefix}:${stem}` : stem;
-        out.push({ ...base, kind, name, path: p, fm, description: fm.description || '' });
+        const name = kind === 'agent' ? fm?.name || stem : prefix ? `${prefix}:${stem}` : stem;
+        out.push({ ...base, kind, name, path: p, fm, description: fm?.description || '' });
       }
     }
   };
@@ -231,7 +231,9 @@ export function scan({ claudeDir, claudeJson, projects }) {
   for (const it of items) {
     it.id = idOf(it.kind, it.path, it.key || it.name);
     if (!it.invoke && (it.kind === 'skill' || it.kind === 'command' || it.kind === 'agent')) it.invoke = it.name;
-    delete it.fm; // the detail view reads the file itself
+    // What the checks need from the frontmatter; the detail view reads the file itself
+    if (it.kind === 'skill') it.fmName = it.fm ? it.fm.name || '' : null;
+    delete it.fm;
   }
   return { items, plugins };
 }

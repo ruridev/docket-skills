@@ -5,6 +5,7 @@ import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR } from './paths.js';
 import { Projects, readJson } from './store.js';
 import { scan, bodyOf } from './scan.js';
 import { UsageIndex, summarize } from './usage.js';
+import { diagnose, relations } from './checks.js';
 import { loadPrices, validatePrices, savePrices, dollars } from './price.js';
 
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
@@ -58,7 +59,11 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
   // Read what is new when the screen asks, at most every 20 seconds
   const freshen = () => { if (!usage.progress.running && Date.now() - Date.parse(usage.progress.at || 0) > 20_000) usage.update(); };
 
-  const rescan = () => { last = { ...scan({ claudeDir, claudeJson, projects: projects.all() }), at: new Date().toISOString() }; return last; };
+  const rescan = () => {
+    const r = scan({ claudeDir, claudeJson, projects: projects.all() });
+    last = { ...r, diags: diagnose(r.items, r.plugins), refs: relations(r.items), at: new Date().toISOString() };
+    return last;
+  };
   const find = (id) => (last || rescan()).items.find((i) => i.id === id) || rescan().items.find((i) => i.id === id);
 
   return async function api(req, url) {
@@ -67,7 +72,7 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
 
     if (parts[0] === 'inventory' && m === 'GET') {
       const r = rescan();
-      return { status: 200, body: { items: r.items, plugins: r.plugins, projects: projects.all(), scannedAt: r.at } };
+      return { status: 200, body: { items: r.items, plugins: r.plugins, diags: r.diags, refs: r.refs, projects: projects.all(), scannedAt: r.at } };
     }
 
     // Only ids from the scan are accepted, never a path: the API can't be pointed at other files.

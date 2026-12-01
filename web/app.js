@@ -145,7 +145,15 @@ const fmtN = (n) => (n == null ? '' : Number(n).toLocaleString(lang));
 const byId = (id) => inv?.items.find((i) => i.id === id);
 const isOff = (it) => it.enabled === false;
 const statOf = (it) => usage?.items?.[it.id] || null;
-const diagsOf = (it) => (inv?.diags || []).filter((d) => d.id === it.id);
+// Server checks, plus "unused" from the usage numbers of the chosen period
+function diagsOf(it) {
+  const ds = (inv?.diags || []).filter((d) => d.id === it.id);
+  const st = statOf(it);
+  if (it.kind === 'skill' && !isOff(it) && usage && !usage.progress?.running && st && st.n === 0) {
+    ds.push({ id: it.id, code: 'unused', level: 'info', args: { range: tr(`r_${ui.range}`), last: st.last ? fmtDay(st.last.at) : tr('never') } });
+  }
+  return ds;
+}
 const chev = '<svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 function groupsOf() {
@@ -231,7 +239,7 @@ function renderDetail() {
   if (tabs.length && !tabs.includes(ui.tab)) ui.tab = tabs[0];
   box.innerHTML = `<div class="d-head">
       <div class="d-title">
-        <div class="line"><h1>${esc(it.invoke && it.invoke !== it.name ? it.invoke : it.name)}</h1><span class="tag">${esc(tr(`k_${it.kind}`))}</span><span class="tag">${esc(src)}</span>${isOff(it) ? `<span class="tag">${esc(tr('off'))}</span>` : ''}</div>
+        <div class="line"><h1>${esc(it.invoke && it.invoke !== it.name ? it.invoke : it.name)}</h1><span class="tag">${esc(tr(`k_${it.kind}`))}</span><span class="tag">${esc(src)}</span>${isOff(it) ? `<span class="tag">${esc(tr('off'))}</span>` : ''}${it.source === 'plugin' && inv.plugins.find((p) => p.key === it.owner)?.blocklisted ? `<span class="tag">${esc(tr('blocklisted'))}</span>` : ''}</div>
         <div class="path">${esc(it.path)}</div>
         ${it.description ? `<p>${esc(it.description)}</p>` : ''}
       </div>
@@ -329,8 +337,25 @@ async function loadUsage() {
   if (usage?.progress?.running) usageTimer = setTimeout(loadUsage, 1500);
 }
 
-// Filled in by the relations and switch-off code below.
-function relHtml() { return ''; }
+// ---------- links ----------
+function relHtml(it) {
+  const outIds = inv.refs?.[it.id] || [];
+  const inIds = Object.entries(inv.refs || {}).filter(([, ids]) => ids.includes(it.id)).map(([id]) => id);
+  const row = (id) => {
+    const t = byId(id);
+    if (!t) return '';
+    const src = t.source === 'user' ? tr('srcUser') : t.ownerLabel;
+    return `<div class="ref"><span class="k">${esc(tr(`k_${t.kind}`))}</span><button type="button" data-sel="${t.id}">${esc(t.invoke || t.name)}</button><span class="o">${esc(src)}</span></div>`;
+  };
+  const list = (ids) => (ids.length ? `<div class="refs">${ids.map(row).join('')}</div>` : '<span class="muted small">\u2014</span>');
+  return `<div class="cols">
+      <section class="panel"><h3>${esc(tr('refsOut'))}</h3>${list(outIds)}</section>
+      <section class="panel"><h3>${esc(tr('refsIn'))}</h3>${list(inIds)}</section>
+    </div>
+    <p class="muted small">${esc(tr('refsHelp'))}</p>`;
+}
+
+// Filled in by the switch-off code below.
 function actionHtml() { return ''; }
 
 // ---------- summary and period ----------
