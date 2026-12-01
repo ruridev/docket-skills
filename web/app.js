@@ -191,7 +191,21 @@ function badgeOf(it) {
   const worst = ds.find((d) => d.level === 'err') || ds.find((d) => d.level === 'warn') || ds.find((d) => d.level === 'info');
   const link = it.real ? `<span class="badge link" title="${esc(`\u2192 ${it.real}`)}">${esc(tr('b_link'))}</span>` : '';
   if (isOff(it)) return `<span class="badge">${esc(tr('off'))}</span>${link}`;
-  return (worst ? `<span class="badge ${worst.level}">${esc(tr(`b_${worst.code}`))}</span>` : '') + link;
+  return (worst ? `<span class="badge ${worst.level}" title="${esc(diagText(worst))}">${esc(tr(`b_${worst.code}`))}</span>` : '') + link;
+}
+
+// The sentence a check shows in the detail view
+const diagText = (d) => tr(`d_${d.code}`, { ...d.args, content: d.args?.content ? tr(d.args.content === 'same' ? 'contentSame' : 'contentDiffers') : '' });
+
+// Tooltip of a group's "!": counts, then each kind of problem with the items it is on
+function alertText(found) {
+  const errs = found.filter((f) => f.d.level === 'err').length;
+  const lines = [tr('errWarn', { e: errs, w: found.length - errs })];
+  for (const code of [...new Set(found.map((f) => f.d.code))]) {
+    const names = [...new Set(found.filter((f) => f.d.code === code).map((f) => f.it.invoke || f.it.name))];
+    lines.push(`${tr(`b_${code}`)}: ${names.slice(0, 6).join(', ')}${names.length > 6 ? ` +${names.length - 6}` : ''}`);
+  }
+  return lines.join('\n');
 }
 
 // ---------- sidebar ----------
@@ -208,9 +222,11 @@ function renderSide() {
     const hooks = g.items.filter((it) => it.kind === 'hook' && matches(it));
     const events = [...new Set(hooks.map((h) => h.event))].map((ev) => ({ ev, n: hooks.filter((h) => h.event === ev).length }));
     const total = g.items.filter((it) => it.kind !== 'hook').length;
-    const alert = g.items.some((it) => diagsOf(it).some((d) => d.level === 'err')) ? 'err' : g.items.some((it) => diagsOf(it).some((d) => d.level === 'warn')) ? 'warn' : '';
+    const found = g.items.flatMap((it) => diagsOf(it).filter((d) => d.level === 'err' || d.level === 'warn').map((d) => ({ d, it })));
+    const alert = found.some((f) => f.d.level === 'err') ? 'err' : found.length ? 'warn' : '';
+    const alertTip = alertText(found);
     if (searching && !rows.length && !events.length) return '';
-    return `<button class="grp" type="button" data-group="${esc(g.key)}" aria-expanded="${open}">${chev}<span class="grow">${esc(g.label)}</span><span class="n">${fmtN(total)}${events.length ? ` · hook ${fmtN(hooks.length)}` : ''}</span>${alert ? `<span class="badge ${alert}">!</span>` : ''}</button>
+    return `<button class="grp" type="button" data-group="${esc(g.key)}" aria-expanded="${open}">${chev}<span class="grow">${esc(g.label)}</span><span class="n">${fmtN(total)}${events.length ? ` · hook ${fmtN(hooks.length)}` : ''}</span>${alert ? `<span class="badge ${alert}" title="${esc(alertTip)}" aria-label="${esc(alertTip)}">!</span>` : ''}</button>
       ${open ? `<div class="grp-body">
         ${shown.map((it) => {
           const st = statOf(it);
@@ -250,7 +266,7 @@ function renderDetail() {
       </div>
       <div class="d-act" id="dAct">${actionHtml(it)}</div>
     </div>
-    ${diagsOf(it).map((d) => `<div class="notice ${d.level}"><code>${esc(d.code)}</code><span>${esc(tr(`d_${d.code}`, { ...d.args, content: d.args?.content ? tr(d.args.content === 'same' ? 'contentSame' : 'contentDiffers') : '' }))}</span></div>`).join('')}
+    ${diagsOf(it).map((d) => `<div class="notice ${d.level}"><code>${esc(d.code)}</code><span>${esc(diagText(d))}</span></div>`).join('')}
     ${it.kind === 'mcp' ? mcpHtml(it) : `<nav class="tabs" aria-label="${esc(tr('tabs'))}">${tabs.map((t) => `<button type="button" class="${ui.tab === t ? 'on' : ''}" data-tab="${t}" aria-pressed="${ui.tab === t}">${esc(tr(`t_${t}`))}</button>`).join('')}</nav>
     <div id="tabBody">${ui.tab === 'usage' ? usageHtml(it) : ui.tab === 'rel' ? relHtml(it) : contentHtml(it)}</div>`}`;
   if (ui.tab === 'content' && !bodies.has(it.id)) loadBody(it.id);
