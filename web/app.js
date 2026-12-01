@@ -521,21 +521,28 @@ function renderViews() {
 async function loadFlows() {
   const r = await api(`/api/flows?range=${ui.range}`);
   if (r.ok) flows = r.data;
-  if (flows && !flows.flows.some((f) => flowKey(f) === ui.flow)) ui.flow = flows.flows[0] ? flowKey(flows.flows[0]) : '';
+  // A candidate that is gone shows the overview again
+  if (flows && ui.flow && !flows.flows.some((f) => flowKey(f) === ui.flow)) ui.flow = '';
   if (ui.view === 'flows') { renderSide(); renderDetail(); }
 }
+
+const CHECK_ICON = svg('<path d="M5 12l5 5 9-10"/>');
+// How the runs went from one step to the next: by hand, mixed, or by itself. A bar; the counts are the tooltip.
+const mixTip = (f) => `${tr('kChained')} ${fmtN(f.human)} · ${tr('kMixed')} ${fmtN(f.mixed)} · ${tr('kInside')} ${fmtN(f.inside)}`;
+const mixBar = (f) => `<span class="mix" data-tip="${esc(mixTip(f))}" aria-label="${esc(mixTip(f))}">${[['m-h', f.human], ['m-x', f.mixed], ['m-i', f.inside]].map(([c, n]) => (n ? `<i class="${c}" style="width:${(n / f.sessions) * 100}%"></i>` : '')).join('')}</span>`;
+const madeMark = (f) => (f.madeAs ? `<span class="made" data-tip="${esc(tr('madeAs', { name: f.madeAs.name }))}" aria-label="${esc(tr('made'))}">${CHECK_ICON}</span>` : '');
 
 function renderFlowsSide() {
   const side = $('#side');
   if (!flows || !inv) { side.innerHTML = `<div class="side-empty">${esc(tr('loading'))}</div>`; return; }
-  const row = (f) => `<button class="row-btn flow-row${ui.flow === flowKey(f) ? ' on' : ''}" type="button" data-flow="${esc(flowKey(f))}">
-      <span class="nm">${f.steps.map((id) => esc(nameOf(id))).join('<span class="arrow"> → </span>')}</span>
-      ${f.madeAs ? `<span class="badge run">${esc(tr('made'))}</span>` : ''}<span class="c">${esc(tr('nSessions', { n: f.sessions }))}</span></button>`;
+  // A small route (one dot per step), then the first and last step; the whole order is the tooltip
+  const row = (f) => `<button class="row-btn flow-row${ui.flow === flowKey(f) ? ' on' : ''}" type="button" title="${esc(f.steps.map(nameOf).join(' → '))}" data-flow="${esc(flowKey(f))}">
+      <span class="route-mini ${f.kind}" aria-hidden="true">${f.steps.map(() => '<i></i>').join('<b></b>')}</span>
+      <span class="nm">${esc(nameOf(f.steps[0]))} … ${esc(nameOf(f.steps[f.steps.length - 1]))}</span>${madeMark(f)}<span class="c">${fmtN(f.sessions)}</span></button>`;
   const mine = flows.flows.filter((f) => f.kind === 'human');
   const inside = flows.flows.filter((f) => f.kind === 'inside');
   const scrolled = side.querySelector?.('.side-list')?.scrollTop || 0;
-  side.innerHTML = `<div class="side-tools"><p class="m0 small muted">${esc(tr('flowsHelp', { range: tr(`r_${ui.range}`) }))}</p></div>
-    <nav class="side-list" aria-label="${esc(tr('vFlows'))}">
+  side.innerHTML = `<nav class="side-list flows-side" aria-label="${esc(tr('vFlows'))}">
       <section class="grp-wrap"><div class="grp" role="heading" aria-level="2">${esc(tr('flowsMine'))}<span class="grow"></span><span class="n">${fmtN(mine.length)}</span></div>
         <div class="grp-body">${mine.map(row).join('') || `<div class="side-empty">${esc(tr('noFlows'))}</div>`}</div></section>
       ${inside.length ? `<section class="grp-wrap"><div class="grp" role="heading" aria-level="2">${esc(tr('flowsInside'))}<span class="grow"></span><span class="n">${fmtN(inside.length)}</span></div>
@@ -547,29 +554,50 @@ function renderFlowsSide() {
 
 function renderFlowDetail() {
   const box = $('#detail');
-  const f = flows?.flows.find((x) => flowKey(x) === ui.flow);
-  if (!f) { box.innerHTML = `<div class="empty-d">${esc(flows ? tr('noFlowsLong') : tr('loading'))}</div>`; return; }
-  // An arrow is marked when an earlier step's text already mentions the next skill
+  if (!flows || !inv) { box.innerHTML = `<div class="empty-d">${esc(tr('loading'))}</div>`; return; }
+  const f = flows.flows.find((x) => flowKey(x) === ui.flow);
+  box.innerHTML = f ? flowHtml(f) : flowsMapHtml();
+}
+
+// Every candidate as a route: a stop per step, the line as thick as the number of sessions,
+// solid when you went on by hand and dashed when a skill went on by itself.
+function flowsMapHtml() {
+  if (!flows.flows.length) return `<div class="empty-d">${esc(tr('noFlowsLong'))}</div>`;
+  const max = Math.max(1, ...flows.flows.map((f) => f.sessions));
+  const lane = (f) => `<button class="lane${f.kind === 'inside' ? ' auto' : ''}" type="button" data-flow="${esc(flowKey(f))}" aria-label="${esc(f.steps.map(nameOf).join(' → '))}">
+      <span class="route" style="--w:${(2 + (f.sessions / max) * 8).toFixed(1)}px">${f.steps.map((id) => `<span class="stop">${esc(nameOf(id))}</span>`).join('')}</span>
+      ${mixBar(f)}
+      <span class="lane-n" data-tip="${esc(`${tr('kSessions')} · ${tr('kLast')} ${fmtDay(f.last)}`)}"><strong>${fmtN(f.sessions)}</strong><small>${esc(tr('kSessions'))}</small></span>
+      ${madeMark(f) || '<span></span>'}</button>`;
+  const sec = (kind, title) => {
+    const list = flows.flows.filter((f) => f.kind === kind);
+    return list.length ? `<section class="lanes-sec"><h2>${esc(title)}</h2><div class="lanes">${list.map(lane).join('')}</div></section>` : '';
+  };
+  const legend = `<span><i class="lg-line"></i>${esc(tr('kChained'))}</span><span><i class="lg-line auto"></i>${esc(tr('kInside'))}</span><span><i class="m-x"></i>${esc(tr('kMixed'))}</span><span><span class="made">${CHECK_ICON}</span>${esc(tr('made'))}</span>`;
+  return `<div class="flows-map">
+    <div class="map-head"><h1>${esc(tr('vFlows'))}</h1><span class="mark" data-tip="${esc(`${tr('flowsHelp', { range: tr(`r_${ui.range}`) })}\n${tr('flowsWidth')}`)}">${INFO_ICON}</span><span class="grow"></span><div class="legend">${legend}</div></div>
+    ${sec('human', tr('flowsMine'))}${sec('inside', tr('flowsInside'))}
+  </div>`;
+}
+
+// One candidate: its steps as big stops, how many sessions and how they went on, then the draft (folded)
+function flowHtml(f) {
+  // An arrow is dotted when an earlier step's text already mentions the next skill
   const mentioned = (i) => f.steps.slice(0, i).some((id) => (inv.refs?.[id] || []).includes(f.steps[i]));
-  const chain = f.steps.map((id, i) => `${i ? `<span class="flow-arrow${mentioned(i) ? ' known' : ''}"${mentioned(i) ? ` data-tip="${esc(tr('alreadyMentioned'))}"` : ''}>→</span>` : ''}<button class="flow-step${ui.peek?.id === id ? ' on' : ''}" type="button" data-goto="${id}" aria-pressed="${ui.peek?.id === id}">${esc(nameOf(id))}</button>`).join('');
-  const kpi = (l, v, sub) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div><div class="s">${esc(sub)}</div></div>`;
-  box.innerHTML = `<div class="d-head"><div class="d-title">
-      <div class="line"><h1>${esc(f.steps.map(nameOf).join(' → '))}</h1><span class="tag">${esc(tr(f.kind === 'inside' ? 'flowsInside' : 'flowsMine'))}</span></div>
-      <p>${esc(tr(f.kind === 'inside' ? 'flowInsideHelp' : 'flowMineHelp', { n: f.sessions }))}</p></div></div>
-    <div class="flow-chain">${chain}</div>
-    <div class="kpis">
-      ${kpi(tr('kSessions'), fmtN(f.sessions), tr(`r_${ui.range}`))}
-      ${kpi(tr('kChained'), fmtN(f.human), tr('kChainedSub'))}
-      ${kpi(tr('kInside'), fmtN(f.inside), tr('kInsideSub'))}
-      ${kpi(tr('kMixed'), fmtN(f.mixed), tr('kMixedSub'))}
-      ${kpi(tr('kLast'), fmtDay(f.last), '')}
-    </div>
-    ${f.madeAs
-      ? `<div class="notice"><span>${esc(tr('madeAs', { name: f.madeAs.name }))}</span><button class="btn btn-sm" type="button" data-wfopen="${esc(f.madeAs.id)}">${esc(tr('openWorkflow'))}</button></div>`
-      : `<div><button class="btn btn-primary" type="button" data-act="flowToWorkflow">${esc(tr('makeWorkflow'))}</button></div>`}
-    <div class="file"><div class="file-head"><span class="mono">${esc(f.draft.name)}/SKILL.md</span><span class="grow"></span><span>${esc(tr('draftNote'))}</span>
-      <button class="btn btn-sm" type="button" data-act="copyDraft">${esc(tr('copyDraft'))}</button></div>
-      <pre>${esc(f.draft.text)}</pre></div>`;
+  const chain = f.steps.map((id, i) => `${i ? `<span class="big-arrow${mentioned(i) ? ' known' : ''}"${mentioned(i) ? ` data-tip="${esc(tr('alreadyMentioned'))}"` : ''}></span>` : ''}<button class="big-stop${ui.peek?.id === id ? ' on' : ''}" type="button" aria-pressed="${ui.peek?.id === id}" data-goto="${id}"><span class="no">${i + 1}</span>${esc(nameOf(id))}</button>`).join('');
+  const share = (cls, key, n) => `<span><i class="${cls}"></i>${esc(tr(key))} ${fmtN(n)}</span>`;
+  return `<div class="d-head"><div class="d-title"><div class="line">
+      <button class="btn btn-sm" type="button" data-act="flowsAll">← ${esc(tr('flowsAll'))}</button>
+      <h1>${esc(tr(f.kind === 'inside' ? 'flowsInside' : 'flowsMine'))}</h1><span class="mark" data-tip="${esc(tr(f.kind === 'inside' ? 'flowInsideHelp' : 'flowMineHelp', { n: f.sessions }))}">${INFO_ICON}</span></div></div>
+      ${f.madeAs ? '' : `<div class="d-act"><button class="btn btn-primary" type="button" data-act="flowToWorkflow">${esc(tr('makeWorkflow'))}</button></div>`}</div>
+    ${f.madeAs ? `<div class="made-box">${CHECK_ICON}<span class="grow">${esc(tr('madeAs', { name: f.madeAs.name }))}</span><button class="btn btn-sm" type="button" data-wfopen="${esc(f.madeAs.id)}">${esc(tr('openWorkflow'))}</button></div>` : ''}
+    <div class="big-chain">${chain}</div>
+    <section class="usage-row">
+      <div class="big-n" data-tip="${esc(`${tr(`r_${ui.range}`)} · ${tr('kLast')} ${fmtDay(f.last)}`)}"><strong>${fmtN(f.sessions)}</strong><span>${esc(tr('kSessions'))}</span></div>
+      <div class="how">${mixBar(f)}<div class="legend">${share('m-h', 'kChained', f.human)}${share('m-x', 'kMixed', f.mixed)}${share('m-i', 'kInside', f.inside)}</div></div>
+    </section>
+    ${fold('draft', tr('draftTitle'), `<div class="file"><div class="file-head"><span class="mono">${esc(f.draft.name)}/SKILL.md</span><span class="grow"></span><span>${esc(tr('draftNote'))}</span>
+      <button class="btn btn-sm" type="button" data-act="copyDraft">${esc(tr('copyDraft'))}</button></div><pre>${esc(f.draft.text)}</pre></div>`)}`;
 }
 
 // ---------- workflow editor ----------
@@ -1276,6 +1304,7 @@ document.addEventListener('click', async (e) => {
       return;
     }
     case 'showMap': ui.sel = ''; renderSide(); return renderDetail();
+    case 'flowsAll': ui.flow = ''; renderSide(); return renderDetail();
     case 'disable': return openDisable();
     case 'doDisable': return doDisable();
     case 'doToggle': return doToggle();

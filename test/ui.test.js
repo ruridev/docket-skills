@@ -53,7 +53,7 @@ test('every view renders, and text from files is escaped', async () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'web', 'i18n.js'), 'utf8'), ctx);
   const app = fs.readFileSync(path.join(ROOT, 'web', 'app.js'), 'utf8')
     // let the test call into the app
-    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, openWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, onPick, pickOne, loadMeasure, measureHtml, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
+    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, openWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, onPick, pickOne, loadMeasure, measureHtml, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; }, setFlows(v) { flows = v; } };';
   vm.runInContext(app, ctx);
   const t = ctx.window.__t;
   await t.loadInventory();
@@ -120,7 +120,27 @@ test('every view renders, and text from files is escaped', async () => {
   t.ui.view = 'flows';
   await t.loadFlows();
   t.renderSide(); t.renderDetail();
-  assert.match(els.get('side').innerHTML, /flowsMine|Chained by you/);
+  assert.match(els.get('side').innerHTML, /To automate/);
+  // With candidates: an overview of routes, and one candidate on its own page
+  const ids = ['release-notes', 'create-pr'].map((n) => t.inv.items.find((i) => i.name === n).id);
+  t.setFlows({ flows: [
+    { steps: ids, sessions: 5, human: 3, inside: 1, mixed: 1, kind: 'human', last: '2026-01-02T00:00:00Z', draft: { name: 'notes-pr', text: '<b>draft</b>' } },
+    { steps: [...ids].reverse(), sessions: 4, human: 0, inside: 4, mixed: 0, kind: 'inside', last: '2026-01-02T00:00:00Z', madeAs: { id: 'x', name: 'made-one' }, draft: { name: 'pr-notes', text: '' } },
+  ] });
+  t.ui.flow = '';
+  t.renderSide(); t.renderDetail();
+  assert.equal((els.get('detail').innerHTML.match(/<button class="lane/g) || []).length, 2);
+  assert.match(els.get('detail').innerHTML, /class="lane auto"/);
+  t.ui.flow = ids.join('>');
+  t.renderDetail();
+  assert.match(els.get('detail').innerHTML, /data-act="flowToWorkflow"/);
+  assert.match(els.get('detail').innerHTML, /&lt;b&gt;draft&lt;\/b&gt;/);
+  t.ui.flow = [...ids].reverse().join('>');
+  t.renderDetail();
+  assert.match(els.get('detail').innerHTML, /data-wfopen="x"/);
+  t.ui.flow = '';
+  await t.loadFlows();
+
   // A step opens in the side panel; the flows screen stays as it is
   const notesId = t.inv.items.find((i) => i.name === 'release-notes').id;
   t.openPeek(notesId);

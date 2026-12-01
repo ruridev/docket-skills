@@ -59,12 +59,12 @@ The history is read once in full, then only what was added since, at most every 
 
 ## Workflow candidates
 
-**Workflow candidates** (in the header) lists skills you called in the same order, within one session, in 3 sessions or more in the chosen period. Runs are 2 to 4 calls long; a call repeated right away counts once, and a run inside a longer one that appears just as often is left out.
+**Workflow candidates** (in the header) lists skills you called in the same order, within one session, in 3 sessions or more in the chosen period. Each candidate is drawn as a route: one stop per skill, the line as thick as the number of sessions, solid when you went on by hand and dashed when a skill went on by itself. A bar beside it splits the sessions into by hand, mixed and automatic. Runs are 2 to 4 calls long; a call repeated right away counts once, and a run inside a longer one that appears just as often is left out.
 
-- **Chained by you**: before most steps, you typed a prompt to call the next skill. These are the ones worth making into a single skill.
-- **Already chained inside a skill**: most of the time there was no prompt in between, so the earlier skill called the next one. It probably works as a workflow already. An arrow is green when an earlier step's text mentions the next skill.
-- Each candidate comes with a SKILL.md draft that runs the steps in order. It is made from a template, is never saved, and can be copied.
-- A candidate whose skills are already the skill and agent steps of a workflow you made, in the same order, is marked **made**, with a button to open that workflow.
+- **To automate**: before most steps, you typed a prompt to call the next skill. These are the ones worth making into a single skill.
+- **Already automatic**: most of the time there was no prompt in between, so the earlier skill called the next one. It probably works as a workflow already. On a candidate's page, an arrow is dotted when an earlier step's text mentions the next skill.
+- Each candidate comes with a SKILL.md draft (folded on its page) that runs the steps in order. It is made from a template, is never saved, and can be copied.
+- A candidate whose skills are already the skill and agent steps of a workflow you made, in the same order, is marked with a check (**made**), with a button to open that workflow.
 
 To know who chained what, docket-skills also keeps the order of calls per session: the skill, the time, and whether a prompt was typed before it. Nothing you typed is kept.
 
