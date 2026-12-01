@@ -27,7 +27,7 @@ button:disabled { cursor: default; opacity: .6; }
 /* header */
 .hdr { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px; height: 48px; background: var(--panel); border-bottom: 1px solid var(--border); }
 .brand { display: flex; align-items: center; gap: 6px; height: 40px; border: 0; background: transparent; padding: 0 6px 0 2px; border-radius: 6px; }
-.brand-name { font-size: 18px; font-weight: 600; }
+.brand-name { font-size: 18px; font-weight: 600; white-space: nowrap; }
 .logo { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .hdr-counts { display: flex; align-items: center; gap: 6px; flex: none; margin-left: 4px; }
 .hdr-mid { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
@@ -139,7 +139,7 @@ a.icon-btn { color: var(--muted); }
 
 /* period switch */
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--chip); }
-.seg button { height: 30px; padding: 0 14px; border: 0; background: transparent; color: var(--text); font-size: 13px; }
+.seg button { height: 30px; padding: 0 14px; border: 0; background: transparent; color: var(--text); font-size: 13px; white-space: nowrap; }
 .seg button.on { background: var(--panel); font-weight: 600; box-shadow: inset 0 0 0 1px var(--border); }
 
 /* summary bar */
@@ -279,9 +279,15 @@ a.icon-btn { color: var(--muted); }
 .wf-inner { margin-left: 28px; display: flex; flex-direction: column; gap: 8px; }
 .wf-inner .wf-step { background: var(--panel); }
 
-/* the count on the "running now" tab */
-.seg-n { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center; background: var(--chip); color: var(--muted); }
-.seg-n.on { background: var(--accent); color: var(--accent-text); }
+/* view tabs in the header: the same as docket-gits' nav.tabs */
+#views { min-width: 0; overflow-x: auto; }
+.vtabs { display: flex; gap: 4px; }
+.vtabs button { padding: 4px 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--text); font-size: 14px; white-space: nowrap; }
+.vtabs button.on { border-bottom-color: var(--accent); }
+.vtabs .badge-n { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center; color: var(--panel); background: var(--muted); }
+.vtabs .badge-n.on { background: var(--accent); }
+/* narrow windows: the "add projects" button keeps its icon only */
+@media (max-width: 1100px) { #projectsLabel { display: none; } }
 span.flow-step { display: inline-flex; align-items: center; color: var(--muted); }
 
 /* runs of a workflow */
@@ -320,7 +326,6 @@ span.flow-step { display: inline-flex; align-items: center; color: var(--muted);
 }
 
 /* workflow candidates */
-#views { flex: none; margin-left: 8px; }
 .flow-row { align-items: flex-start; }
 .flow-row .nm { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
 .flow-row .arrow { color: var(--muted); }
@@ -364,6 +369,7 @@ div.grp:hover { background: var(--panel); }
 :root[data-theme="green"] .btn-primary { background: var(--accent); color: var(--accent-text); }
 :root[data-theme="green"] :is(.card, .theme-card, .radio, .field input, .field textarea, .pick) { border-radius: 3px; }
 :root[data-theme="green"] .dlg { border: 1px solid var(--accent); border-radius: 4px; }
+:root[data-theme="green"] .vtabs button { font-family: "Barlow Condensed", "IBM Plex Sans KR", sans-serif; text-transform: uppercase; letter-spacing: .04em; font-weight: 500; }
 :root[data-theme="green"] .snav button.on { background: rgba(43, 255, 136, .12); color: var(--accent); }
 /* pixel (g6) */
 :root[data-theme="g6"] body { font-family: "Fusion Pixel KO", "Hiragino Sans", "Yu Gothic UI", Meiryo, ui-monospace, sans-serif; }
@@ -380,5 +386,7 @@ div.grp:hover { background: var(--panel); }
 :root[data-theme="g6"] .dlg { border: 2px solid var(--text); }
 :root[data-theme="g6"] .dlg-head { background: #3a3a3a; color: var(--panel); }
 :root[data-theme="g6"] .dlg-head .icon-btn { color: var(--panel); }
+:root[data-theme="g6"] .vtabs button { border-bottom: 0; padding: 2px 10px; }
+:root[data-theme="g6"] .vtabs button.on { background: #3a3a3a; color: var(--panel); }
 :root[data-theme="g6"] :is(.snav button.on, .ftab.on) { background: #3a3a3a; color: var(--panel); }
 :root[data-theme="g6"] :is(.theme-card.on, .radio.on) { outline: 2px solid var(--text); outline-offset: -2px; }

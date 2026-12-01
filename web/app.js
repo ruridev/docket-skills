@@ -62,6 +62,7 @@ function closeModal() { modal = null; $('#modal').innerHTML = ''; }
 
 // ---------- header ----------
 function renderHeader() {
+  $('#brand').setAttribute('aria-label', tr('vList'));
   $('#reloadBtn').setAttribute('aria-label', tr('reload'));
   $('#reloadBtn').title = tr('reload');
   $('#projectsLabel').textContent = tr('projects');
@@ -401,7 +402,8 @@ const flowKey = (f) => f.steps.join('>');
 const nameOf = (id) => { const t = byId(id); return t ? t.invoke || t.name : '?'; };
 
 function renderViews() {
-  $('#views').innerHTML = `<div class="seg" role="group" aria-label="${esc(tr('view'))}">${[['list', 'vList'], ['flows', 'vFlows'], ['workflows', 'vWorkflows'], ['live', 'vLive']].map(([v, l]) => `<button type="button" class="${ui.view === v ? 'on' : ''}" data-view="${v}" aria-pressed="${ui.view === v}">${esc(tr(l))}${v === 'live' && live?.length ? ` <span class="seg-n${live.some((e) => e.state === 'active') ? ' on' : ''}">${live.length}</span>` : ''}</button>`).join('')}</div>`;
+  // The same tabs as docket-gits: an underline for the open one, counts as small round badges
+  $('#views').innerHTML = `<nav class="vtabs" aria-label="${esc(tr('view'))}">${[['list', 'vList'], ['flows', 'vFlows'], ['workflows', 'vWorkflows'], ['live', 'vLive']].map(([v, l]) => `<button type="button" class="${ui.view === v ? 'on' : ''}" data-view="${v}" aria-pressed="${ui.view === v}">${esc(tr(l))}${v === 'live' && live?.length ? `<span class="badge-n${live.some((e) => e.state === 'active') ? ' on' : ''}">${live.length}</span>` : ''}</button>`).join('')}</nav>`;
 }
 
 async function loadFlows() {
@@ -893,9 +895,9 @@ async function registerProjects(paths) {
 }
 
 // ---------- summary and period ----------
-function renderRanges() {
-  $('#ranges').innerHTML = `<div class="seg" role="group" aria-label="${esc(tr('period'))}">${RANGES.map((r) => `<button type="button" class="${ui.range === r ? 'on' : ''}" data-range="${r}" aria-pressed="${ui.range === r}">${esc(tr(`r_${r}`))}</button>`).join('')}</div>`;
-}
+// The period sits at the start of the summary bar: it sets the numbers shown there
+const rangesHtml = () => `<div class="seg" role="group" aria-label="${esc(tr('period'))}">${RANGES.map((r) => `<button type="button" class="${ui.range === r ? 'on' : ''}" data-range="${r}" aria-pressed="${ui.range === r}">${esc(tr(`r_${r}`))}</button>`).join('')}</div>`;
+function renderRanges() { renderSummary(); }
 function renderSummary() {
   if (!inv) { $('#summary').innerHTML = ''; return; }
   const sum = usage?.sum;
@@ -906,12 +908,12 @@ function renderSummary() {
   const right = pg?.running
     ? `<span class="note-r">${esc(tr('reading', { done: fmtN(pg.done), total: fmtN(pg.total) }))} <span class="progress"><i style="width:${pg.total ? (pg.done / pg.total) * 100 : 0}%"></i></span></span>`
     : `<span class="note-r">${esc(tr('readFiles', { n: fmtN(pg?.total || 0), t: pg?.at ? new Date(pg.at).toLocaleTimeString(lang) : '—' }))}</span>`;
-  $('#summary').innerHTML = sum ? `<span class="count">${esc(tr('calls'))} <strong>${fmtN(sum.calls)}</strong><span class="muted">${esc(tr('humanAuto', { h: fmtN(sum.human), a: fmtN(sum.auto) }))}</span></span>
+  $('#summary').innerHTML = rangesHtml() + (sum ? `<span class="count">${esc(tr('calls'))} <strong>${fmtN(sum.calls)}</strong><span class="muted">${esc(tr('humanAuto', { h: fmtN(sum.human), a: fmtN(sum.auto) }))}</span></span>
     <span class="count">${esc(tr('kTokens'))} <strong>${fmtTok(sum.tok)}</strong></span>
     <span class="count">${usage.priced ? `${esc(tr('about'))} <strong>${fmtUsd(sum.usd)}</strong><span class="muted">${esc(usage.pricesAsOf ? tr('priceAsOf', { d: usage.pricesAsOf }) : tr('estimate'))}</span>` : `<span class="muted">${esc(tr('noPricesShort'))}</span>`}</span>
     <span class="count">${esc(tr('unused'))} <strong>${fmtN(sum.unused)}</strong></span>
     ${errs + warns ? `<span class="count warn">${esc(tr('checks'))} <strong>${fmtN(errs + warns)}</strong><span>${esc(tr('errWarn', { e: errs, w: warns }))}</span></span>` : ''}
-    ${right}` : right;
+    ${right}` : right);
 }
 
 async function loadInventory() {
@@ -933,6 +935,7 @@ document.addEventListener('click', async (e) => {
   if (t.matches('[data-overlay]')) { if (e.target === t) closeModal(); return; }
   const d = t.dataset;
   if (t.id === 'settingsBtn') return openSettings();
+  if (t.id === 'brand') { ui.view = 'list'; ui.peek = null; return render(); }
   if (t.id === 'reloadBtn') { await loadInventory(); return loadUsage(); }
   if (t.id === 'projectsBtn') return openProjects();
   if (d.togglePlugin) return openToggle(d.togglePlugin);
