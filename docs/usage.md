@@ -81,7 +81,20 @@ For a skill or agent step you can say what it must produce (for example "PR URL 
 
 Saving writes `SKILL.md` to `~/.claude/skills/<name>/` or to `.claude/skills/<name>/` in a project you added, after you see the diff. The file holds the steps as plain instructions, so it works in Claude Code without docket-skills, and the same steps as JSON in a comment at the end, so docket-skills can open it again. docket-skills edits only skills it made (with that comment); it never replaces a skill you wrote yourself. When it changes one, the old file is kept in `data/snapshots/` first, and if the file changed since the diff was shown, nothing is written.
 
-The steps are instructions for Claude: docket-skills does not run them.
+### Runs
+
+Run a workflow in Claude Code as usual (`/<name>`, in the terminal, the desktop app, or `claude -p`). The workflow tells Claude to write short progress lines as it goes (`[docket-step 2.1]`, `[docket-round 2 1/3]`, `[docket-verdict 2.2 FAIL]`, `[docket-done PASS]`), and docket-skills reads them from the session history, every 3 seconds while **Workflows** is open.
+
+Each call of a workflow is one run, so several sessions running the same workflow show up as separate runs. A run card shows the folder and git branch it runs in, whether you or `claude -p` started it, how long ago, and every step: not yet, in progress, passed through, or its verdict (PASS, FAIL, BLOCKED), with the round of a repeat. A run is:
+
+| State | When |
+| --- | --- |
+| Running | It has started and not finished. |
+| Waiting for you | It is at a question for you that has no answer yet. |
+| Finished | It wrote its last line, or the same session called a workflow again. |
+| No answer | Nothing was written to its session for 15 minutes: it was stopped or closed. |
+
+Only the progress lines are kept, with the folder name, branch and session file of each session that ran a workflow; nothing else Claude wrote. A workflow saved before progress lines existed needs to be saved again to write them.
 
 ## Checks
 

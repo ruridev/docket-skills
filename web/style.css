@@ -279,6 +279,30 @@ a.icon-btn { color: var(--muted); }
 .wf-inner { margin-left: 28px; display: flex; flex-direction: column; gap: 8px; }
 .wf-inner .wf-step { background: var(--panel); }
 
+/* runs of a workflow */
+.badge.run { border-color: var(--ok); color: var(--ok); }
+.runs { display: flex; flex-direction: column; gap: 10px; }
+.run-card { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.run-card.st-running { border-color: var(--accent); }
+.run-card.st-waiting { border-color: var(--warn); }
+.run-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.run-head .mono { font-size: 12px; overflow-wrap: anywhere; }
+.badge.rs-running { border-color: var(--accent); color: var(--accent); }
+.badge.rs-waiting { border-color: var(--warn); color: var(--warn); }
+.badge.rs-stale { border-color: var(--muted); color: var(--muted); }
+.badge.rs-done { border-color: var(--ok); color: var(--ok); }
+.run-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.run-steps li { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.run-steps .ic { width: 16px; text-align: center; flex: none; }
+.run-steps .pn { width: 32px; flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.run-steps .lb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-steps .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.rst-todo { color: var(--muted); }
+.rst-current { font-weight: 600; color: var(--accent); }
+.rst-done .ic, .rst-pass .ic { color: var(--ok); }
+.rst-fail .ic { color: var(--danger); }
+.rst-blocked .ic { color: var(--warn); }
+
 /* side panel: an item's detail beside the current screen */
 .peek { flex: 0 0 min(560px, 48vw); min-width: 0; display: flex; flex-direction: column; background: var(--bg); border-left: 1px solid var(--border); box-shadow: -8px 0 24px rgba(1, 4, 9, .08); }
 .peek-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border); }

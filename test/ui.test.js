@@ -51,7 +51,7 @@ test('every view renders, and text from files is escaped', async () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'web', 'i18n.js'), 'utf8'), ctx);
   const app = fs.readFileSync(path.join(ROOT, 'web', 'app.js'), 'utf8')
     // let the test call into the app
-    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
+    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
   vm.runInContext(app, ctx);
   const t = ctx.window.__t;
   await t.loadInventory();
@@ -130,6 +130,9 @@ test('every view renders, and text from files is escaped', async () => {
   await t.doSaveWorkflow();
   assert.ok(fs.existsSync(path.join(h.claudeDir, 'skills', 'notes-flow', 'SKILL.md')));
   assert.ok(t.ui.wf.id, 'the saved workflow is now open for editing');
+  // Its runs panel: none yet, and it says how to start one
+  await t.loadRuns();
+  assert.match(t.runsHtml(), /notes-flow/);
   t.ui.view = 'list';
 
   // Dialogs

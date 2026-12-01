@@ -8,6 +8,7 @@ import { UsageIndex, summarize } from './usage.js';
 import { diagnose, relations } from './checks.js';
 import { findFlows, draftSkill } from './flows.js';
 import { daysOf } from './usage.js';
+import { buildRuns } from './runs.js';
 import { normalize, parse as parseWorkflow, render as renderWorkflow, preview as previewWorkflow, save as saveWorkflow } from './workflow.js';
 import { disableSkill, restoreSkill, disabledList, togglePreview, toggleApply, snapshotList, snapshotRestore } from './disable.js';
 import { loadPrices, validatePrices, savePrices, dollars } from './price.js';
@@ -60,8 +61,9 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
   let last = null; // the latest scan, for looking items up by id
   const usage = new UsageIndex({ claudeDir, dataDir });
   usage.update(); // the first read of the session history starts with the server
-  // Read what is new when the screen asks, at most every 20 seconds
-  const freshen = () => { if (!usage.progress.running && Date.now() - Date.parse(usage.progress.at || 0) > 20_000) usage.update(); };
+  // Read what is new when the screen asks, at most every 20 seconds (3 for the live run view: a read
+  // of what was added is a few tens of milliseconds)
+  const freshen = (ms = 20_000) => { if (!usage.progress.running && Date.now() - Date.parse(usage.progress.at || 0) > ms) return usage.update(); return null; };
 
   const rescan = () => {
     const r = scan({ claudeDir, claudeJson, projects: projects.all() });
@@ -132,6 +134,15 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       if (r.error) return { status: r.error === 'conflict' || r.error === 'not_workflow' ? 409 : 400, body: { error: r.error } };
       rescan();
       return { status: 200, body: { ok: true } };
+    }
+
+    if (parts[0] === 'runs' && parts.length === 1 && m === 'GET') {
+      await freshen(3_000);
+      const items = (last || rescan()).items;
+      const workflows = new Map();
+      for (const it of items) if (it.workflow) { const w = parseWorkflow(bodyOf(it)); if (w) workflows.set(it.id, w); }
+      const mtimeOf = (file) => { try { return file ? fs.statSync(file).mtimeMs : 0; } catch { return 0; } };
+      return { status: 200, body: { runs: buildRuns({ totals: usage.totals, items, workflows, mtimeOf }), progress: usage.progress } };
     }
 
     if (parts[0] === 'usage' && parts[1] === 'reindex' && m === 'POST') {

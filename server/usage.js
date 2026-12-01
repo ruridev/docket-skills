@@ -35,9 +35,12 @@ const hasToolResult = (content) => Array.isArray(content) && content.some((b) =>
  *   days: { day: { key: { human, auto, proj } } }, last: { key: { at, who } },
  *   seqs: { sessionId: [{ k: key, at, h }] }: the calls of a session in order; h is true when you typed
  *         a prompt since the call before (so you chained them), false when a skill went on by itself.
+ *   marks: { sessionId: [{ at, m }] }: progress lines a workflow skill writes ("step 2.1", "verdict 2 PASS"…)
+ *   sess:  { sessionId: { file, cwd, branch, who } }: where a session with calls ran (folder name only)
  */
-export const TOTALS_VERSION = 2;
-function emptyTotals() { return { v: TOTALS_VERSION, days: {}, last: {}, seqs: {} }; }
+export const TOTALS_VERSION = 3;
+function emptyTotals() { return { v: TOTALS_VERSION, days: {}, last: {}, seqs: {}, marks: {}, sess: {} }; }
+const MARK_RE = /\[docket-(step|round|verdict|done) ([^\]\n]{1,40})\]/g;
 
 function bucket(totals, day, key, who) {
   const d = (totals.days[day] ||= {});
@@ -57,6 +60,16 @@ export function feed(st, rec, totals) {
 
   // Records Claude Code keeps for itself (attachments, request copies…) say nothing about calls
   if (rec.type !== 'user' && rec.type !== 'assistant') return;
+
+  // Progress lines of a workflow skill, from Claude's own replies only (the skill's text that asks
+  // for them comes in as a user line)
+  if (rec.type === 'assistant' && rec.sessionId && Array.isArray(content)) {
+    const text = textsOf(content).join('\n');
+    if (text.includes('[docket-')) {
+      for (const m of text.matchAll(MARK_RE)) ((totals.marks ||= {})[rec.sessionId] ||= []).push({ at: rec.timestamp, m: `${m[1]} ${m[2].trim()}` });
+      noteSession(totals, rec, st);
+    }
+  }
 
   const event = (() => {
     if (rec.type === 'assistant' && Array.isArray(content)) {
@@ -88,6 +101,7 @@ export function feed(st, rec, totals) {
   if (event) {
     const day = dayOf(rec.timestamp);
     if (day) st.pending = { key: event, day, who: whoOf(rec.entrypoint), at: rec.timestamp, proj: rec.cwd ? path.basename(rec.cwd) : '', req, sid: rec.sessionId || '', h: !st.called || !!st.typed }; // the first call of a file has nothing before it
+    noteSession(totals, rec, st);
     st.typed = false;
     st.called = true;
     return;
@@ -113,6 +127,12 @@ export function feed(st, rec, totals) {
   }
 }
 
+// Where a session ran: its file (to see when it was last written), folder name, branch, you or automated
+function noteSession(totals, rec, st) {
+  if (!rec.sessionId || totals.sess?.[rec.sessionId]?.file) return;
+  (totals.sess ||= {})[rec.sessionId] = { file: st.file || '', cwd: rec.cwd ? path.basename(rec.cwd) : '', branch: rec.gitBranch || '', who: whoOf(rec.entrypoint) };
+}
+
 // Counts the pending call under key. The first call of a stretch takes the stretch's tokens; the
 // response that made the call is already over, so its usage is not counted again.
 function settle(st, totals, key) {
@@ -128,7 +148,7 @@ function settle(st, totals, key) {
 
 // Most lines are tool output and replies. Only these can matter, so the rest skip JSON.parse.
 export function worthParsing(line, st) {
-  if (line.includes('"name":"Skill"') || line.includes('<command-name>')) return true;
+  if (line.includes('"name":"Skill"') || line.includes('<command-name>') || line.includes('[docket-')) return true;
   if (st.pending) return true;
   const typedLine = line.includes('"type":"user"') && !line.includes('"tool_use_id"');
   // After a call, a typed prompt matters for the order of calls (did you chain the next one?)
@@ -208,6 +228,7 @@ export class UsageIndex {
         let stat;
         try { stat = fs.statSync(file); } catch { this.progress.done++; continue; }
         const st = (this.files[file] ||= { offset: 0, open: null, pending: null });
+        st.file = file;
         if (stat.size !== st.offset) {
           try { await readFrom(file, st, this.totals); } catch (e) { console.warn(`Could not read a session file: ${e.code || e.message}`); }
           if (++sinceSave >= 200) { this.save(); sinceSave = 0; }

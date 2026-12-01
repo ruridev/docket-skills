@@ -18,6 +18,7 @@ let modal = null; // { type: 'settings' | 'projects' | 'toggle', ... }
 let inv = null; // { items, plugins, projects, scannedAt }
 let usage = null; // { items: { id: totals }, ... } from /api/usage
 let flows = null; // { flows: [...] } from /api/flows
+let runs = []; // runs of workflow skills, from /api/runs
 const ui = {
   view: 'list', flow: '', // the list, or workflow candidates
   peek: null, // { id, tab }: an item shown in the side panel
@@ -476,6 +477,7 @@ function startWorkflow(draft, id = null, location = 'user') {
   ui.peek = null;
   render();
   previewSoon(0);
+  loadRuns();
 }
 
 async function openWorkflow(id) {
@@ -491,7 +493,10 @@ function renderWfSide() {
   side.innerHTML = `<div class="side-tools"><button class="btn btn-primary" type="button" data-act="newWorkflow">${esc(tr('newWorkflow'))}</button>
       <p class="m0 small muted">${esc(tr('wfSideHelp'))}</p></div>
     <nav class="side-list" aria-label="${esc(tr('vWorkflows'))}"><div class="grp-body" style="padding:8px 0 0">
-      ${list.map((it) => `<button class="row-btn${ui.wf?.id === it.id ? ' on' : ''}" type="button" data-wfopen="${it.id}"><span class="nm">${esc(it.name)}</span><span class="c">${esc(it.source === 'user' ? '~/.claude' : it.ownerLabel)}</span></button>`).join('') || `<div class="side-empty">${esc(tr('noWorkflows'))}</div>`}
+      ${list.map((it) => {
+        const live = runs.filter((r) => r.workflowId === it.id && (r.state === 'running' || r.state === 'waiting')).length;
+        return `<button class="row-btn${ui.wf?.id === it.id ? ' on' : ''}" type="button" data-wfopen="${it.id}"><span class="nm">${esc(it.name)}</span>${live ? `<span class="badge run">${esc(tr('nRunning', { n: live }))}</span>` : ''}<span class="c">${esc(it.source === 'user' ? '~/.claude' : it.ownerLabel)}</span></button>`;
+      }).join('') || `<div class="side-empty">${esc(tr('noWorkflows'))}</div>`}
     </div></nav>`;
 }
 
@@ -535,6 +540,7 @@ function renderWfEditor() {
   const locs = ['user', ...inv.projects.map((p) => p.path)];
   box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line"><h1>${esc(existing ? w.name : tr('newWorkflow'))}</h1><span class="tag">${esc(tr('vWorkflows'))}</span></div>
       <p>${esc(tr('wfHelp'))}</p></div></div>
+    ${existing ? `<section class="panel"><h3>${esc(tr('runsTitle'))}</h3><div id="wfRuns">${runsHtml()}</div></section>` : ''}
     <div class="wf-form">
       <label class="field">${esc(tr('wfName'))}<input data-wf="name" class="mono" value="${esc(w.name)}" placeholder="my-workflow"${existing ? ' disabled' : ''}></label>
       <label class="field">${esc(tr('wfWhere'))}<select data-wf="location"${existing ? ' disabled' : ''}>${locs.map((l) => `<option value="${esc(l)}"${ui.wf.location === l ? ' selected' : ''}>${esc(locationLabel(l))}</option>`).join('')}</select></label>
@@ -621,6 +627,40 @@ function onWfInput(el) {
   else list[i][f] = f === 'max' ? Number(el.value) : el.value;
   if ('structural' in el.dataset) renderWfEditor();
   previewSoon();
+}
+
+// ---------- runs of a workflow (from the session history, refreshed while the view is open) ----------
+const STEP_ICON = { todo: '·', current: '▶', done: '✓', pass: '✓', fail: '✕', blocked: '⚠' };
+const fmtAgo = (iso) => {
+  const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
+  return min < 60 ? tr('minutes', { n: min }) : tr('hours', { n: Math.floor(min / 60), m: min % 60 });
+};
+function stepLabel(s) {
+  if (s.type === 'skill' || s.type === 'agent') return s.ref;
+  const c = s.check || {};
+  const what = c.by === 'script' ? c.run : c.by === 'human' ? c.ask : c.ref;
+  return `${tr(s.type === 'loop' ? 'st_loop' : 'st_gate')} · ${tr(`by_${c.by}`)}${what ? `: ${what}` : ''}`;
+}
+function runsHtml() {
+  const mine = runs.filter((r) => r.workflowId === ui.wf?.id);
+  if (!mine.length) return `<p class="m0 small muted">${esc(tr('noRuns', { name: ui.wf?.draft.name || '' }))}</p>`;
+  return `<div class="runs">${mine.map((r) => `<div class="run-card st-${r.state}">
+      <div class="run-head"><span class="badge rs-${r.state}">${esc(tr(`rs_${r.state}`))}${r.result ? ` · ${esc(r.result)}` : ''}</span>
+        <span class="mono">${esc([r.cwd, r.branch].filter(Boolean).join(' · ') || r.sid.slice(0, 8))}</span>
+        <span class="small muted">${esc(r.who === 'auto' ? tr('who_auto') : tr('who_human'))} · ${esc(tr('startedAgo', { t: fmtAgo(r.start) }))}${r.state === 'stale' ? ` · ${esc(tr('quietFor', { t: fmtAgo(r.last) }))}` : ''}</span></div>
+      <ol class="run-steps">${r.steps.map((s) => `<li class="rst-${s.status}" style="padding-left:${(s.path.split('.').length - 1) * 20}px"><span class="ic" aria-hidden="true">${STEP_ICON[s.status]}</span><span class="pn">${esc(s.path)}</span><span class="lb">${esc(stepLabel(s))}</span>${s.round ? `<span class="small muted">${esc(tr('roundOf', { r: s.round }))}</span>` : ''}<span class="sr">${esc(tr(`ss_${s.status}`))}</span></li>`).join('')}</ol>
+    </div>`).join('')}</div>`;
+}
+let runsTimer = 0;
+async function loadRuns() {
+  clearTimeout(runsTimer);
+  const r = await api('/api/runs');
+  if (r.ok) runs = r.data.runs;
+  if (ui.view !== 'workflows') return;
+  renderWfSide();
+  const box = $('#wfRuns');
+  if (box) box.innerHTML = runsHtml();
+  runsTimer = setTimeout(loadRuns, 3000);
 }
 
 let usageTimer = 0;
@@ -873,6 +913,7 @@ document.addEventListener('click', async (e) => {
     ui.view = d.view;
     ui.peek = null;
     renderPeek();
+    if (ui.view === 'workflows') loadRuns();
     renderViews(); renderSide(); renderDetail();
     return ui.view === 'flows' ? loadFlows() : undefined;
   }
