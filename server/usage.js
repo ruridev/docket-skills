@@ -2,7 +2,7 @@
 // (~/.claude/projects/**/*.jsonl). Reads each file once and then only what was added since.
 // Keeps daily totals only: prompts, arguments and results are never stored.
 //
-// A call is a Skill tool call or a slash command. Its tokens are the usage of every response after
+// A call is a Skill tool call, a slash command, or a task handed to an agent (the Agent tool). Its tokens are the usage of every response after
 // it, up to the next prompt you type in that session. A second call in the same stretch is counted
 // but its tokens stay with the first one.
 // ponytail: each file on its own, so a subagent's tokens (kept in its own file) are not added to
@@ -38,7 +38,7 @@ const hasToolResult = (content) => Array.isArray(content) && content.some((b) =>
  *   marks: { sessionId: [{ at, m }] }: progress lines a workflow skill writes ("step 2.1", "verdict 2 PASS"…)
  *   sess:  { sessionId: { file, cwd, branch, who } }: where a session with calls ran (folder name only)
  */
-export const TOTALS_VERSION = 3;
+export const TOTALS_VERSION = 4;
 function emptyTotals() { return { v: TOTALS_VERSION, days: {}, last: {}, seqs: {}, marks: {}, sess: {} }; }
 const MARK_RE = /\[docket-(step|round|verdict|done) ([^\]\n]{1,40})\]/g;
 
@@ -75,6 +75,9 @@ export function feed(st, rec, totals) {
     if (rec.type === 'assistant' && Array.isArray(content)) {
       const use = content.find((b) => b && b.type === 'tool_use' && b.name === 'Skill' && b.input && b.input.skill);
       if (use) return `skill:${String(use.input.skill).replace(/^\//, '')}`;
+      // An agent handed a task (the Agent tool; Task in older versions)
+      const agent = content.find((b) => b && b.type === 'tool_use' && (b.name === 'Agent' || b.name === 'Task') && b.input && b.input.subagent_type);
+      if (agent) return `agent:${String(agent.input.subagent_type)}`;
     }
     if (rec.type === 'user' && !rec.isMeta) {
       const m = /<command-name>\/?([^<\s]+)<\/command-name>/.exec(textsOf(content).join('\n'));
@@ -149,7 +152,7 @@ function settle(st, totals, key) {
 
 // Most lines are tool output and replies. Only these can matter, so the rest skip JSON.parse.
 export function worthParsing(line, st) {
-  if (line.includes('"name":"Skill"') || line.includes('<command-name>') || line.includes('[docket-')) return true;
+  if (line.includes('"name":"Skill"') || line.includes('"name":"Agent"') || line.includes('"name":"Task"') || line.includes('<command-name>') || line.includes('[docket-')) return true;
   if (st.pending) return true;
   const typedLine = line.includes('"type":"user"') && !line.includes('"tool_use_id"');
   // After a call, a typed prompt matters for the order of calls (did you chain the next one?)
@@ -304,7 +307,8 @@ export function keyMatcher(items) {
     const real = () => { try { return byDir.get(fs.realpathSync(rest)); } catch { return null; } };
     const it = kind === 'dir' ? byDir.get(rest) || byDir.get(path.resolve(rest)) || real() || null
       : kind === 'skill' ? byName(rest, ['skill', 'command'])
-      : kind === 'cmd' ? byName(rest, ['command', 'skill']) : null;
+      : kind === 'cmd' ? byName(rest, ['command', 'skill'])
+      : kind === 'agent' ? byName(rest, ['agent']) : null;
     cache.set(key, it);
     return it;
   };

@@ -35,7 +35,7 @@ A plugin's skills and commands are called as `plugin:name`, and the detail view 
 
 docket-skills reads your session history in `~/.claude/projects/` and counts:
 
-- **Calls**: each time a skill runs through the Skill tool, and each slash command. When a slash command loads a skill, that is one call. A call is matched to the exact skill folder Claude Code loaded, so two skills with the same name in different places are counted apart. Symlinks are followed, so a call through a folder that links to a skill (for example a `--plugin-dir` folder another tool builds around a project's `.claude/skills`) counts for that skill.
+- **Calls**: each time a skill runs through the Skill tool, each slash command, and each task handed to an agent (the Agent tool). When a slash command loads a skill, that is one call. A call is matched to the exact skill folder Claude Code loaded, so two skills with the same name in different places are counted apart. Symlinks are followed, so a call through a folder that links to a skill (for example a `--plugin-dir` folder another tool builds around a project's `.claude/skills`) counts for that skill.
 - **You or automated**: a session started with `claude -p` or the Agent SDK counts as automated; any other session (the terminal, the desktop app, an IDE) counts as yours.
 - **Tokens**: the usage of every response after a call, up to the next prompt you type in that session. If a second skill is called before that, it is counted as a call, but the tokens stay with the first one. Tokens a subagent used are in the subagent's own file and are not added to the call that started it.
 - **Cost**: tokens times the prices in **Settings › Prices**. A model with no price adds no dollars; the number is marked as partial.
@@ -103,7 +103,12 @@ The day a workflow was first saved is kept in its `SKILL.md` (and stays the same
 
 ### Runs
 
-Run a workflow in Claude Code as usual (`/<name>`, in the terminal, the desktop app, or `claude -p`). The workflow tells Claude to write short progress lines as it goes (`[docket-step 2.1]`, `[docket-round 2 1/3]`, `[docket-verdict 2.2 FAIL]`, `[docket-done PASS]`), and docket-skills reads them from the session history, every 3 seconds while **Workflows** is open.
+Run a workflow in Claude Code as usual (`/<name>`, in the terminal, the desktop app, or `claude -p`). docket-skills follows it from the session history, every 3 seconds while **Workflows** is open:
+
+- skill and agent steps, and the round of a repeat, from the skills and agents Claude actually calls (a call goes to the next step that uses it; calling the first step of a repeat again starts its next round);
+- checks and the end, from short progress lines the workflow tells Claude to write (`[docket-verdict 2.2 FAIL]`, `[docket-done PASS]`, and `[docket-step 3]` when a step starts).
+
+Claude does not always write a progress line when it goes straight from one tool call to the next, so a step before the current one counts as passed through, and a run that ended in PASS went through every step.
 
 Each call of a workflow is one run, so several sessions running the same workflow show up as separate runs. A run card shows the folder and git branch it runs in, whether you or `claude -p` started it, how long ago, and every step: not yet, in progress, passed through, or its verdict (PASS, FAIL, BLOCKED), with the round of a repeat. A run is:
 

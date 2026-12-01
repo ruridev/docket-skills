@@ -84,3 +84,40 @@ test('a progress line Claude skipped: steps before the current one, and all of a
   assert.ok(f.steps.every((s) => s.status !== 'todo'));
   assert.equal(f.doneAt, at(17));
 });
+
+test('steps and rounds come from the calls Claude made, even with no step lines', () => {
+  const its = [...items,
+    { id: 'P', kind: 'skill', source: 'user', name: 'plan', invoke: 'plan', dir: '/s/plan' },
+    { id: 'V', kind: 'skill', source: 'user', name: 'review', invoke: 'review', dir: '/s/review' },
+    { id: 'J', kind: 'skill', source: 'user', name: 'judge', invoke: 'judge', dir: '/s/judge' },
+  ];
+  const c = (k, min) => ({ k, at: at(min), h: false });
+  const totals = {
+    // the workflow, then plan, review (round 1), judge, review again (round 2), judge
+    seqs: { G: [call(30), c('dir:/s/plan', 29), c('dir:/s/review', 28), c('dir:/s/judge', 27), c('dir:/s/review', 26), c('dir:/s/judge', 25)] },
+    marks: { G: [mark(29.5, 'step 1'), mark(27, 'verdict 2.2 FAIL')] }, // only two lines written
+    sess: { G: {} },
+  };
+  const [g] = buildRuns({ totals, items: its, workflows, now: NOW, mtimeOf: () => NOW });
+  assert.equal(g.steps.find((s) => s.path === '2').round, '2/3', 'review called twice: round 2 of 3');
+  assert.equal(g.steps.find((s) => s.path === '2.1').status, 'current');
+  assert.equal(g.steps.find((s) => s.path === '2.2').status, 'fail');
+  assert.equal(g.steps.find((s) => s.path === '1').status, 'done');
+  assert.equal(g.current, '2.1', 'the last call was review in round 2 (judge as a check has no step of its own here)');
+});
+
+test('a step line written before that step\'s own call keeps the call on that step', () => {
+  // As in a real run: [docket-step 1], then the skill of step 1, then the same skill again in the repeat
+  const wf2 = { name: 'w', description: 'd', steps: [
+    { type: 'skill', ref: 'eli5' },
+    { type: 'loop', max: 2, until: { by: 'script', run: 'true' }, steps: [{ type: 'skill', ref: 'eli5' }] },
+  ] };
+  const its = [...items, { id: 'E', kind: 'skill', source: 'user', name: 'eli5', invoke: 'eli5', dir: '/s/eli5' }];
+  const totals = {
+    seqs: { H: [call(30), { k: 'dir:/s/eli5', at: at(28), h: false }, { k: 'dir:/s/eli5', at: at(27), h: false }] },
+    marks: { H: [mark(29, 'step 1'), mark(26, 'verdict 2 PASS')] },
+    sess: { H: {} },
+  };
+  const [h] = buildRuns({ totals, items: its, workflows: new Map([['W', wf2]]), now: NOW, mtimeOf: () => NOW });
+  assert.equal(h.steps.find((s) => s.path === '2').round, '1/2');
+});
