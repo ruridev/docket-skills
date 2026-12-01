@@ -245,7 +245,8 @@ export function daysOf(range, totals, today = dayOf(Date.now())) {
 }
 
 /**
- * Which item a stored key belongs to. dir:<folder> is exact; skill:<name> and cmd:<name> go by the
+ * Which item a stored key belongs to. dir:<folder> is the same folder, after following symlinks;
+ * skill:<name> and cmd:<name> go by the
  * name the item is called with, preferring your own over a project's over a plugin's.
  */
 export function keyMatcher(items) {
@@ -264,7 +265,9 @@ export function keyMatcher(items) {
     const i = key.indexOf(':');
     const kind = key.slice(0, i);
     const rest = key.slice(i + 1);
-    const it = kind === 'dir' ? byDir.get(rest) || byDir.get(path.resolve(rest)) || null
+    // A folder reached another way (e.g. a plugin folder that links to a project's skills) is the same skill
+    const real = () => { try { return byDir.get(fs.realpathSync(rest)); } catch { return null; } };
+    const it = kind === 'dir' ? byDir.get(rest) || byDir.get(path.resolve(rest)) || real() || null
       : kind === 'skill' ? byName(rest, ['skill', 'command'])
       : kind === 'cmd' ? byName(rest, ['command', 'skill']) : null;
     cache.set(key, it);

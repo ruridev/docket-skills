@@ -154,3 +154,17 @@ test('summarize maps keys to items, splits by range and prices tokens', () => {
   assert.equal(all.items.b.n, 4);
   assert.equal(daysOf('7d', totals, '2026-12-01')[0], '2026-11-25');
 });
+
+test('a call through another folder that links to a skill (a --plugin-dir wrapper) counts for that skill', () => {
+  const home = tmpDir('link');
+  const skills = path.join(home, 'shop', '.claude', 'skills');
+  fs.mkdirSync(path.join(skills, 'lint-css'), { recursive: true });
+  // e.g. ~/.some-tool/plugins/<hash>/skills -> <project>/.claude/skills
+  const wrapper = path.join(home, 'tool', 'plugins', 'abc');
+  fs.mkdirSync(wrapper, { recursive: true });
+  fs.symlinkSync(skills, path.join(wrapper, 'skills'));
+  const items = [{ id: 'p', kind: 'skill', source: 'project', name: 'lint-css', invoke: 'lint-css', dir: path.join(skills, 'lint-css'), enabled: true }];
+  const totals = { days: { '2026-11-30': { [`dir:${path.join(wrapper, 'skills', 'lint-css')}`]: { human: { n: 0, tok: {} }, auto: { n: 5, tok: {} }, proj: {} } } }, last: {} };
+  const s = summarize({ totals, items, range: '30d', prices: { models: {} }, dollars, today: '2026-12-01' });
+  assert.equal(s.items.p.auto, 5);
+});

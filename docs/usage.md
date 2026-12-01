@@ -35,7 +35,7 @@ A plugin's skills and commands are called as `plugin:name`, and the detail view 
 
 docket-skills reads your session history in `~/.claude/projects/` and counts:
 
-- **Calls**: each time a skill runs through the Skill tool, and each slash command. When a slash command loads a skill, that is one call. A call is matched to the exact skill folder Claude Code loaded, so two skills with the same name in different places are counted apart.
+- **Calls**: each time a skill runs through the Skill tool, and each slash command. When a slash command loads a skill, that is one call. A call is matched to the exact skill folder Claude Code loaded, so two skills with the same name in different places are counted apart. Symlinks are followed, so a call through a folder that links to a skill (for example a `--plugin-dir` folder another tool builds around a project's `.claude/skills`) counts for that skill.
 - **You or automated**: a session started with `claude -p` or the Agent SDK counts as automated; any other session (the terminal, the desktop app, an IDE) counts as yours.
 - **Tokens**: the usage of every response after a call, up to the next prompt you type in that session. If a second skill is called before that, it is counted as a call, but the tokens stay with the first one. Tokens a subagent used are in the subagent's own file and are not added to the call that started it.
 - **Cost**: tokens times the prices in **Settings › Prices**. A model with no price adds no dollars; the number is marked as partial.
