@@ -183,3 +183,34 @@ test('the last conversation time ignores records the app appends later (archivin
   await ix.update();
   assert.equal(ix.files[file].lastAt, T, 'still the last conversation line');
 });
+
+test('a skill that reads another skill\'s SKILL.md to follow it calls it: in the order of calls only', async () => {
+  const { keyMatcher } = await import('../server/usage.js');
+  const use = (name, input, req) => ({ ...base, type: 'assistant', requestId: req, message: { model: 'm-1', usage: usage(1), content: [{ type: 'tool_use', id: `u${req}`, name, input }] } });
+  const totals = { days: {}, last: {}, seqs: {} };
+  const st = { open: null, pending: null };
+  const recs = [
+    typed('ship it'),
+    skillCall('ship', 'r0'), toolResult(), baseDir('/home/a/.claude/skills/ship'),
+    use('Read', { file_path: '/home/a/.claude/skills/ship/SKILL.md' }, 'r1'), // its own text: no
+    use('Bash', { command: 'sed -n 1,80p .claude/skills/pr-impl/SKILL.md' }, 'r2'), // relative to the session folder
+    use('Read', { file_path: '/tmp/work/shop/.claude/skills/pr-impl/SKILL.md', offset: 80 }, 'r3'), // again: once
+    use('Read', { file_path: '/elsewhere/skills/create-pr/SKILL.md' }, 'r4'),
+    typed('now look at the review skill'),
+    use('Bash', { command: 'cat ~/.claude/skills/review/SKILL.md' }, 'r5'), // after a prompt: editing, not calling
+  ];
+  for (const r of recs) feed(st, r, totals);
+  assert.deepEqual(totals.seqs.s1.map((c) => [c.k, c.h]), [
+    ['dir:/home/a/.claude/skills/ship', true],
+    ['read:/tmp/work/shop/.claude/skills/pr-impl', false],
+    ['read:/elsewhere/skills/create-pr', false],
+  ]);
+  const k = day(totals);
+  assert.ok(!Object.keys(k).some((x) => x.startsWith('read:')), 'not counted as a use');
+  assert.equal(k['dir:/home/a/.claude/skills/ship'].human.n, 1);
+  // a folder not in the list is found by its name
+  const m = keyMatcher([{ id: 'C', kind: 'skill', source: 'user', name: 'create-pr', invoke: 'create-pr', dir: '/home/a/.claude/skills/create-pr' }]);
+  assert.equal(m('read:/elsewhere/skills/create-pr')?.id, 'C');
+  assert.ok(worthParsing(JSON.stringify(recs[5]), { open: {} }));
+  assert.ok(!worthParsing(JSON.stringify(recs[5]), { open: null, called: false }));
+});

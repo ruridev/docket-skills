@@ -49,7 +49,7 @@ The history is read once in full, then only what was added since, at most every 
 **Running** (in the header) shows the sessions that are using a skill right now, refreshed every 3 seconds while it is open; the number on the tab is refreshed every 10 seconds. docket-skills never starts Claude: run skills in Claude Code as usual, and they show up here.
 
 - A session is shown when it called a skill since its last prompt and its session file was written in the last 30 minutes. Written in the last 2 minutes: **Running**; otherwise **Idle** (for example waiting for your answer).
-- Each card shows the folder and git branch, you or `claude -p`, when it started, and the skills called since the last prompt, in order; the last one is the one in use. Press a skill to see its details in the side panel.
+- Each card shows the folder and git branch, you or `claude -p`, when it started, and the skills called since the last prompt (including ones a skill read to follow), in order; the last one is the one in use. Press a skill to see its details in the side panel.
 - A workflow skill also shows its steps (see [Runs](#runs)).
 - The list on the left counts the sessions in each skill.
 
@@ -129,7 +129,8 @@ A skill you wrote whose `SKILL.md` calls two or more other skills or agents is l
 These are not edited here, and they write no progress lines, so they have **Runs** and **Measure** only:
 
 - A run is a call of the skill and the skills and agents called after it with no prompt typed in between. It ends when you type a prompt that calls a skill, or after 15 minutes with nothing written. A skill it calls that is a workflow itself does not end it.
-- Steps are the skills and agents its text calls, in the order its runs called them; ones never called keep the order of the text and are marked **mentioned only** (a skill that only reads another one's `SKILL.md` shows up this way too).
+- Steps are the skills and agents its text calls, in the order its runs called them; ones never called keep the order of the text and are marked **mentioned only**.
+- A skill often follows another by reading its `SKILL.md` (the Read tool, or `cat`, `sed`, `head`, `tail`) instead of calling it. Inside a call, before you type again, that counts as calling it. It is kept in the order of calls only, so the usage numbers in the list stay the same. A read after you type is taken as editing or reviewing that skill and left out.
 - **Measure** shows the number of runs, the median time from the start to the last call, and how many runs called each step. There are no verdicts and no before and after.
 - A skill whose calls are all in a table is marked as picking one of them.
 - **Make a workflow of this order** opens the editor with the steps its runs called, to save as a new skill; the skill you wrote stays as it is.

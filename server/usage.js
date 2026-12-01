@@ -8,6 +8,7 @@
 // ponytail: each file on its own, so a subagent's tokens (kept in its own file) are not added to
 // the call that started it; join files by session id if that gap matters.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { readJson, writeJson } from './store.js';
@@ -35,10 +36,12 @@ const hasToolResult = (content) => Array.isArray(content) && content.some((b) =>
  *   days: { day: { key: { human, auto, proj } } }, last: { key: { at, who } },
  *   seqs: { sessionId: [{ k: key, at, h }] }: the calls of a session in order; h is true when you typed
  *         a prompt since the call before (so you chained them), false when a skill went on by itself.
+ *         A skill that reads another skill's SKILL.md to follow it (before you type again) calls it
+ *         too: kept here only, as read:<folder>, not counted as a use.
  *   marks: { sessionId: [{ at, m }] }: progress lines a workflow skill writes ("step 2.1", "verdict 2 PASS"…)
  *   sess:  { sessionId: { file, cwd, branch, who } }: where a session with calls ran (folder name only)
  */
-export const TOTALS_VERSION = 4;
+export const TOTALS_VERSION = 5;
 function emptyTotals() { return { v: TOTALS_VERSION, days: {}, last: {}, seqs: {}, marks: {}, sess: {} }; }
 // A progress line is a line of its own: a mention inside a sentence (explaining them, say) is not one
 const MARK_RE = /^[ \t]*\[docket-(step|round|verdict|done) ([^\]\n]{1,40})\][ \t]*$/gm;
@@ -100,7 +103,18 @@ export function feed(st, rec, totals) {
   }
 
   // A prompt you typed ends the stretch
-  if (typed) { st.open = null; st.typed = true; }
+  if (typed) { st.open = null; st.typed = true; st.reads = []; }
+
+  // Inside a call, reading another skill's SKILL.md (the Read tool, or cat / sed / head / tail) is
+  // following it. After a prompt it is more likely editing or reviewing it, so that is left out.
+  if (st.open && rec.type === 'assistant' && Array.isArray(content) && rec.sessionId) {
+    for (const dir of skillReads(content, rec.cwd)) {
+      const key = `read:${dir}`;
+      if (st.open.key === `dir:${dir}` || (st.reads ||= []).includes(key)) continue;
+      st.reads.push(key);
+      ((totals.seqs ||= {})[rec.sessionId] ||= []).push({ k: key, at: rec.timestamp, h: false });
+    }
+  }
 
   if (event) {
     const day = dayOf(rec.timestamp);
@@ -131,6 +145,24 @@ export function feed(st, rec, totals) {
   }
 }
 
+// The skill folders whose SKILL.md a response reads
+const SKILL_MD = /[^\s'"`]*[\\/]skills[\\/][^\\/\s'"`]+[\\/]SKILL\.md/g;
+function skillReads(content, cwd) {
+  const out = [];
+  for (const b of content) {
+    if (!b || b.type !== 'tool_use' || !b.input) continue;
+    let paths = [];
+    if (b.name === 'Read' && typeof b.input.file_path === 'string') paths = String(b.input.file_path).match(SKILL_MD) || [];
+    else if (b.name === 'Bash' && /(^|[\s;&|(])(cat|sed|head|tail)\s/.test(String(b.input.command || ''))) paths = String(b.input.command).match(SKILL_MD) || [];
+    for (const p of paths) {
+      const abs = p.startsWith('~') ? path.join(os.homedir(), p.slice(1)) : path.resolve(cwd || '/', p);
+      const dir = path.dirname(abs);
+      if (!out.includes(dir)) out.push(dir);
+    }
+  }
+  return out;
+}
+
 // Where a session ran: its file (to see when it was last written), folder name, branch, you or automated
 function noteSession(totals, rec, st) {
   if (!rec.sessionId || totals.sess?.[rec.sessionId]?.file) return;
@@ -148,7 +180,7 @@ function settle(st, totals, key) {
   if (!totals.last[key] || totals.last[key].at < p.at) totals.last[key] = { at: p.at, who: p.who };
   if (p.sid) ((totals.seqs ||= {})[p.sid] ||= []).push({ k: key, at: p.at, h: p.h });
   // sid and at: which session is inside a call right now, since when (for the live view)
-  if (!st.open) st.open = { key, day: p.day, who: p.who, reqs: p.req ? [p.req] : [], sid: p.sid, at: p.at };
+  if (!st.open) { st.open = { key, day: p.day, who: p.who, reqs: p.req ? [p.req] : [], sid: p.sid, at: p.at }; st.reads = []; }
 }
 
 // Most lines are tool output and replies. Only these can matter, so the rest skip JSON.parse.
@@ -313,7 +345,9 @@ export function keyMatcher(items) {
     const rest = key.slice(i + 1);
     // A folder reached another way (e.g. a plugin folder that links to a project's skills) is the same skill
     const real = () => { try { return byDir.get(fs.realpathSync(rest)); } catch { return null; } };
+    // A SKILL.md read from a copy elsewhere (a worktree, say) is the skill of that folder's name
     const it = kind === 'dir' ? byDir.get(rest) || byDir.get(path.resolve(rest)) || real() || null
+      : kind === 'read' ? byDir.get(rest) || real() || byName(path.basename(rest), ['skill'])
       : kind === 'skill' ? byName(rest, ['skill', 'command'])
       : kind === 'cmd' ? byName(rest, ['command', 'skill'])
       : kind === 'agent' ? byName(rest, ['agent']) : null;
