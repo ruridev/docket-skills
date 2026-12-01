@@ -23,7 +23,8 @@ let live = null; // sessions inside a skill call now, from /api/live
 const ui = {
   view: 'list', flow: '', // the list, or workflow candidates
   peek: null, // { id, tab }: an item shown in the side panel
-  wf: null, // the workflow being edited: { id (null when new), draft, location, preview }
+  wf: null, // the workflow being edited: { id (null when new), draft, location, preview, measure }
+  wfTab: 'edit', // for a saved workflow: 'runs' | 'measure' | 'edit'
   sel: '', tab: 'usage', range: '30d',
   q: '', kind: 'all', showOff: false, sort: 'calls',
   open: loadJson('docket-skills-open', { user: true }), more: {},
@@ -494,6 +495,7 @@ function stepAt(path) {
 }
 
 function startWorkflow(draft, id = null, location = 'user') {
+  if (!id) ui.wfTab = 'edit';
   ui.view = 'workflows';
   ui.wf = { id, draft, location, preview: null };
   ui.peek = null;
@@ -505,6 +507,7 @@ function startWorkflow(draft, id = null, location = 'user') {
 async function openWorkflow(id) {
   const r = await api(`/api/workflows/${encodeURIComponent(id)}`);
   if (!r.ok) return toast(tr('errGeneric', { message: r.data.error || r.status }));
+  ui.wfTab = runs.some((x) => x.workflowId === id) ? 'runs' : 'edit';
   startWorkflow(r.data.workflow, id, r.data.location);
 }
 
@@ -562,8 +565,10 @@ function renderWfEditor() {
   const locs = ['user', ...inv.projects.map((p) => p.path)];
   box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line"><h1>${esc(existing ? w.name : tr('newWorkflow'))}</h1><span class="tag">${esc(tr('vWorkflows'))}</span></div>
       <p>${esc(tr('wfHelp'))}</p></div></div>
-    ${existing ? `<section class="panel"><h3>${esc(tr('runsTitle'))}</h3><div id="wfRuns">${runsHtml()}</div></section>` : ''}
-    <div class="wf-form">
+    ${existing ? `<nav class="tabs" aria-label="${esc(tr('tabs'))}">${['runs', 'measure', 'edit'].map((t) => `<button type="button" class="${ui.wfTab === t ? 'on' : ''}" data-wftab="${t}" aria-pressed="${ui.wfTab === t}">${esc(tr(`wt_${t}`))}</button>`).join('')}</nav>` : ''}
+    ${existing && ui.wfTab === 'runs' ? `<div id="wfRuns">${runsHtml()}</div>` : ''}
+    ${existing && ui.wfTab === 'measure' ? `<div id="wfMeasure" class="tab-body">${measureHtml(ui.wf.measure)}</div>` : ''}
+    ${existing && ui.wfTab !== 'edit' ? '' : `<div class="wf-form">
       <label class="field">${esc(tr('wfName'))}<input data-wf="name" class="mono" value="${esc(w.name)}" placeholder="my-workflow"${existing ? ' disabled' : ''}></label>
       <div class="field">${esc(tr('wfWhere'))}${pickOne('wf:location', opts(locs, locationLabel), ui.wf.location, 'data-wf="location"', tr('wfWhere'), existing)}</div>
       <label class="field wide">${esc(tr('wfDesc'))}<textarea data-wf="description" placeholder="${esc(tr('wfDescPh'))}">${esc(w.description)}</textarea></label>
@@ -574,8 +579,51 @@ function renderWfEditor() {
     </section>
     <div id="wfErrors"></div>
     <div><button class="btn btn-primary" type="button" data-act="saveWorkflow" id="wfSave">${esc(tr('save'))}</button></div>
-    <div class="file"><div class="file-head"><span class="mono" id="wfFile">SKILL.md</span><span class="grow"></span><span>${esc(tr('wfPreviewNote'))}</span></div><pre id="wfPreview">${esc(ui.wf.preview?.text || '')}</pre></div>`;
+    <div class="file"><div class="file-head"><span class="mono" id="wfFile">SKILL.md</span><span class="grow"></span><span>${esc(tr('wfPreviewNote'))}</span></div><pre id="wfPreview">${esc(ui.wf.preview?.text || '')}</pre></div>`}`;
   showPreview();
+}
+
+// ---------- measuring a workflow ----------
+const fmtDur = (ms) => (ms == null ? '\u2014' : ms < 3_600_000 ? tr('minutes', { n: Math.max(1, Math.round(ms / 60_000)) }) : tr('hours', { n: Math.floor(ms / 3_600_000), m: Math.round((ms % 3_600_000) / 60_000) }));
+const RESULT_KEYS = ['PASS', 'FAIL', 'BLOCKED', 'STOPPED', 'stale', 'active'];
+function measureHtml(m) {
+  if (!m) return `<div class="empty-d">${esc(tr('loading'))}</div>`;
+  const s = m.stats;
+  const r = s.results;
+  const ended = r.PASS + r.FAIL + r.BLOCKED + r.STOPPED;
+  const kpi = (l, v, sub) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div><div class="s">${esc(sub)}</div></div>`;
+  const bar = s.runs ? `<div class="mbar" role="img" aria-label="${esc(RESULT_KEYS.map((k) => `${tr(`res_${k}`)} ${r[k]}`).join(', '))}">${RESULT_KEYS.filter((k) => r[k]).map((k) => `<i class="r-${k}" style="width:${(r[k] / s.runs) * 100}%"></i>`).join('')}</div>
+    <div class="legend">${RESULT_KEYS.filter((k) => r[k]).map((k) => `<span><i class="r-${k}"></i>${esc(tr(`res_${k}`))} ${r[k]}</span>`).join('')}</div>` : `<p class="m0 small muted">${esc(tr('mNoRuns', { name: ui.wf?.draft.name || '' }))}</p>`;
+  const trouble = s.trouble.length ? `<ol class="run-steps">${s.trouble.map((t) => `<li><span class="pn">${esc(t.path)}</span><span class="lb">${esc(stepLabel(t))}</span><span class="small muted">${[t.fail ? `FAIL ${t.fail}` : '', t.blocked ? `BLOCKED ${t.blocked}` : ''].filter(Boolean).join(' \u00b7 ')}</span></li>`).join('')}</ol>` : `<p class="m0 small muted">${esc(tr('mNoTrouble'))}</p>`;
+  const c = m.compare;
+  const per = (n) => (Math.round(n * 10) / 10).toLocaleString(lang);
+  const cell = (side, key) => `<strong>${fmtN(side[key])}</strong> <span class="muted small">${esc(tr('perWeek', { n: per(side[`${key}PerWeek`]) }))}</span>`;
+  const change = c && c.before.handPerWeek > 0 ? Math.round((1 - c.after.handPerWeek / c.before.handPerWeek) * 100) : null;
+  const compare = !m.chainable ? `<p class="m0 small muted">${esc(tr('mNotChainable'))}</p>`
+    : !c ? `<p class="m0 small muted">${esc(tr('mNoCreated'))}</p>`
+    : `<div class="tbl-wrap"><table class="tbl mtbl"><thead><tr><th></th><th>${esc(tr('mBefore'))}<div class="small muted">${esc(tr('mWindow', { from: fmtDay(c.before.from), to: fmtDay(c.before.to), n: c.before.days }))}</div></th><th>${esc(tr('mAfter'))}<div class="small muted">${esc(tr('mWindow', { from: fmtDay(c.after.from), to: fmtDay(c.after.to), n: c.after.days }))}</div></th></tr></thead>
+      <tbody><tr><td>${esc(tr('mHand'))}</td><td>${cell(c.before, 'hand')}</td><td>${cell(c.after, 'hand')}</td></tr>
+      <tr><td>${esc(tr('mRan'))}</td><td>${cell(c.before, 'ran')}</td><td>${cell(c.after, 'ran')}</td></tr></tbody></table></div>
+      ${change != null ? `<p class="m0">${esc(tr(change >= 0 ? 'mDown' : 'mUp', { n: Math.abs(change) }))}</p>` : ''}`;
+  return `<div class="kpis">
+      ${kpi(tr('mRuns', { range: tr(`r_${m.range}`) }), fmtN(s.runs), s.runs && s.runs < 5 ? tr('mFew') : '')}
+      ${kpi(tr('mPassRate'), ended ? `${Math.round((r.PASS / ended) * 100)}%` : '\u2014', tr('mEnded', { n: ended }))}
+      ${kpi(tr('mMedian'), fmtDur(s.medianMs), tr('mMedianSub'))}
+      ${kpi(tr('mRounds'), s.avgRounds == null ? '\u2014' : per(s.avgRounds), tr('mRoundsSub'))}
+    </div>
+    <section class="panel"><h3>${esc(tr('mResults'))}</h3>${bar}</section>
+    <section class="panel"><h3>${esc(tr('mTrouble'))}</h3>${trouble}</section>
+    <section class="panel"><h3>${esc(tr('mCompare'))}</h3><p class="m0 small muted">${esc(tr('mCompareHelp', { date: m.created ? fmtDay(m.created) : '\u2014' }))}</p>${compare}</section>`;
+}
+
+async function loadMeasure() {
+  const id = ui.wf?.id;
+  if (!id) return;
+  const r = await api(`/api/workflows/${encodeURIComponent(id)}/measure?range=${ui.range}`);
+  if (ui.wf?.id !== id) return;
+  ui.wf.measure = r.ok ? r.data : null;
+  const box = $('#wfMeasure');
+  if (box) box.innerHTML = measureHtml(ui.wf.measure);
 }
 
 // The SKILL.md text and the problems, from the server; drawn without redrawing the form
@@ -996,7 +1044,14 @@ document.addEventListener('click', async (e) => {
   if (d.kind) { ui.kind = d.kind; return renderSide(); }
   if (d.tab && d.where === 'peek') { ui.peek.tab = d.tab; return renderPeek(); }
   if (d.tab) { ui.tab = d.tab; return renderDetail(); }
-  if (d.range) { ui.range = d.range; renderRanges(); await loadUsage(); return ui.view === 'flows' ? loadFlows() : undefined; }
+  if (d.range) {
+    ui.range = d.range;
+    renderRanges();
+    await loadUsage();
+    if (ui.view === 'flows') return loadFlows();
+    if (ui.view === 'workflows' && ui.wf?.id && ui.wfTab === 'measure') return loadMeasure();
+    return;
+  }
   if (d.view) {
     ui.view = d.view;
     ui.peek = null;
@@ -1009,6 +1064,13 @@ document.addEventListener('click', async (e) => {
   if (d.flow) { ui.flow = d.flow; renderSide(); return renderDetail(); }
   if (d.goto) return openPeek(d.goto);
   if (d.wfopen) return openWorkflow(d.wfopen);
+  if (d.wftab) {
+    ui.wfTab = d.wftab;
+    renderWfEditor();
+    if (d.wftab === 'measure') return loadMeasure();
+    if (d.wftab === 'edit') return previewSoon(0);
+    return;
+  }
   if (d.add !== undefined && ui.wf) {
     const list = d.add ? stepAt(d.add).list[stepAt(d.add).i].steps : ui.wf.draft.steps;
     list.push(newStep('skill'));

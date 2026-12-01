@@ -51,7 +51,7 @@ test('every view renders, and text from files is escaped', async () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'web', 'i18n.js'), 'utf8'), ctx);
   const app = fs.readFileSync(path.join(ROOT, 'web', 'app.js'), 'utf8')
     // let the test call into the app
-    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, onPick, pickOne, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
+    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, onPick, pickOne, loadMeasure, measureHtml, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
   vm.runInContext(app, ctx);
   const t = ctx.window.__t;
   await t.loadInventory();
@@ -145,6 +145,14 @@ test('every view renders, and text from files is escaped', async () => {
   // Its runs panel: none yet, and it says how to start one
   await t.loadRuns();
   assert.match(t.runsHtml(), /notes-flow/);
+  // Its measure tab: no runs yet, and a before/after once it has 2 skill steps
+  t.ui.wfTab = 'measure';
+  t.renderDetail();
+  await t.loadMeasure();
+  assert.equal(t.ui.wf.measure.stats.runs, 0);
+  assert.equal(t.ui.wf.measure.chainable, true);
+  assert.match(els.get('detail').innerHTML, /data-wftab="measure"/);
+  assert.match(t.measureHtml(t.ui.wf.measure), /notes-flow/);
   t.ui.view = 'list';
 
   // Running now: nothing in the fake home, and the view still draws

@@ -10,6 +10,7 @@ import { findFlows, draftSkill } from './flows.js';
 import { daysOf } from './usage.js';
 import { buildRuns } from './runs.js';
 import { buildLive } from './live.js';
+import { measure } from './measure.js';
 import { normalize, parse as parseWorkflow, render as renderWorkflow, preview as previewWorkflow, save as saveWorkflow } from './workflow.js';
 import { disableSkill, restoreSkill, disabledList, togglePreview, toggleApply, snapshotList, snapshotRestore } from './disable.js';
 import { loadPrices, validatePrices, savePrices, dollars } from './price.js';
@@ -112,7 +113,7 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       agent: new Set(items.filter((i) => i.kind === 'agent' && i.enabled !== false).map((i) => i.invoke)),
     });
     const wfCtx = () => ({ claudeDir, dataDir, projects: projects.all() });
-    if (parts[0] === 'workflows' && parts[1] && !['preview', 'save'].includes(parts[1]) && m === 'GET') {
+    if (parts[0] === 'workflows' && parts[1] && parts.length === 2 && !['preview', 'save'].includes(parts[1]) && m === 'GET') {
       const it = find(parts[1]);
       if (!it || !it.workflow) return { status: 404, body: { error: 'not_found' } };
       const w = parseWorkflow(bodyOf(it));
@@ -147,6 +148,20 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
     if (parts[0] === 'runs' && parts.length === 1 && m === 'GET') {
       await freshen(3_000);
       return { status: 200, body: { runs: runsNow((last || rescan()).items), progress: usage.progress } };
+    }
+    if (parts[0] === 'workflows' && parts[1] && parts[2] === 'measure' && m === 'GET') {
+      await freshen(3_000);
+      const items = (last || rescan()).items;
+      const it = items.find((i) => i.id === parts[1]);
+      const w = it?.workflow ? parseWorkflow(bodyOf(it)) : null;
+      if (!w) return { status: 404, body: { error: 'not_found' } };
+      // When it was first saved; one saved before that was recorded: when its file was made
+      let created = Date.parse(w.created || '');
+      if (!Number.isFinite(created)) { try { created = fs.statSync(it.path).birthtimeMs || fs.statSync(it.path).ctimeMs; } catch { created = null; } }
+      const workflows = new Map([[it.id, w]]);
+      const runs = buildRuns({ totals: usage.totals, items, workflows, mtimeOf, perWorkflow: Infinity });
+      const range = ['7d', '30d', '90d', 'all'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '30d';
+      return { status: 200, body: measure({ workflow: w, workflowId: it.id, created, runs, totals: usage.totals, items, range }) };
     }
     if (parts[0] === 'live' && parts.length === 1 && m === 'GET') {
       await freshen(3_000);

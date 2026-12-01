@@ -103,3 +103,9 @@ test('live and runs answer even with no history', async () => {
   assert.deepEqual(l.data.live, []);
   assert.deepEqual((await s.call('/api/runs')).data.runs, []);
 });
+
+test('measure answers only for workflow skills', async () => {
+  const inv = await s.call('/api/inventory');
+  const plain = inv.data.items.find((i) => i.name === 'release-notes');
+  assert.equal((await s.call(`/api/workflows/${plain.id}/measure`)).status, 404);
+});

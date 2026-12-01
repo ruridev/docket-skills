@@ -71,15 +71,19 @@ test('saving: a new file, an update with a snapshot, a conflict, and never over 
   assert.equal(p1.exists, false);
   assert.equal(save(w, 'user', p1.hash, ctx).ok, true);
   const file = path.join(ctx.claudeDir, 'skills', 'ship-it', 'SKILL.md');
-  assert.equal(fs.readFileSync(file, 'utf8'), render(w));
+  const saved = parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(saved.steps, w.steps);
+  assert.ok(Date.parse(saved.created), 'the first save is dated');
 
   const w2 = { ...w, description: 'Changed.' };
   const p2 = preview(w2, 'user', ctx);
   assert.ok(p2.diff.some((l) => l.t === '+' && l.s === 'description: Changed.'));
+  assert.ok(!p2.diff.some((l) => (l.t === '+' || l.t === '-') && l.s.includes('created')), 'the first date is kept, so it is not in the diff');
   fs.appendFileSync(file, '\n'); // changed by someone else after the preview
   assert.equal(save(w2, 'user', p2.hash, ctx).error, 'conflict');
   const p3 = preview(w2, 'user', ctx);
   assert.equal(save(w2, 'user', p3.hash, ctx).ok, true);
+  assert.equal(parse(fs.readFileSync(file, 'utf8')).created, saved.created, 'a later save keeps the first date');
   assert.equal(fs.readdirSync(path.join(ctx.dataDir, 'snapshots')).length, 1);
 
   fs.mkdirSync(path.join(ctx.claudeDir, 'skills', 'by-hand'));

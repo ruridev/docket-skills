@@ -107,7 +107,8 @@ function stepText(s, num) {
 /** The SKILL.md text for a workflow (from normalize). */
 export function render(w) {
   // "-->" inside a string would end the comment: write its ">" as a JSON escape
-  const json = JSON.stringify({ steps: w.steps }, null, 2).replace(/-->/g, '--\\u003e');
+  // created: when it was first saved (kept on later saves), for comparing before and after
+  const json = JSON.stringify(w.created ? { created: w.created, steps: w.steps } : { steps: w.steps }, null, 2).replace(/-->/g, '--\\u003e');
   return [
     '---',
     `name: ${w.name}`,
@@ -157,7 +158,9 @@ export function parse(text) {
   try { data = JSON.parse(head.slice(jsonStart)); } catch { return null; }
   const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(s)?.[1] || '';
   const field = (k) => (new RegExp(`^${k}:\\s*(.*)$`, 'm').exec(fm)?.[1] || '').trim();
-  return { name: field('name'), description: field('description'), steps: Array.isArray(data.steps) ? data.steps : [] };
+  const w = { name: field('name'), description: field('description'), steps: Array.isArray(data.steps) ? data.steps : [] };
+  if (typeof data.created === 'string') w.created = data.created;
+  return w;
 }
 
 export const isWorkflowText = (text) => String(text || '').includes(MARK);
@@ -191,7 +194,7 @@ export function preview(w, location, ctx) {
   if (t.error) return t;
   const old = current(t.file);
   if (old != null && !isWorkflowText(old)) return { error: 'not_workflow' };
-  const text = render(w);
+  const text = render({ ...w, created: (old != null && parse(old)?.created) || new Date().toISOString() });
   return { file: t.file, exists: old != null, hash: sha(old ?? ''), diff: lineDiff(old ?? '', text), text };
 }
 

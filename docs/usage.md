@@ -90,6 +90,17 @@ For a skill or agent step you can say what it must produce (for example "PR URL 
 
 Saving writes `SKILL.md` to `~/.claude/skills/<name>/` or to `.claude/skills/<name>/` in a project you added, after you see the diff. The file holds the steps as plain instructions, so it works in Claude Code without docket-skills, and the same steps as JSON in a comment at the end, so docket-skills can open it again. docket-skills edits only skills it made (with that comment); it never replaces a skill you wrote yourself. When it changes one, the old file is kept in `data/snapshots/` first, and if the file changed since the diff was shown, nothing is written.
 
+### Measure
+
+A saved workflow opens on three tabs: **Runs**, **Measure** and **Edit** (Runs when it has any, otherwise Edit). **Measure** shows, for the period chosen at the top:
+
+- how many runs there were, and how they ended (PASS, FAIL, BLOCKED, stopped, no answer, still running);
+- the PASS rate of finished runs, the median time from start to the last progress line, and the average round a repeat step reached;
+- the steps where runs most often end in FAIL or BLOCKED;
+- before and after it was made: sessions where you still called its skills one after another by hand (a prompt before each step), next to runs of the workflow, per week, over a window of the period's length on each side of the day it was first saved.
+
+The day a workflow was first saved is kept in its `SKILL.md` (and stays the same when you save it again). For one saved before this was kept, the file's creation time is used. Tokens and cost per run are not measured.
+
 ### Runs
 
 Run a workflow in Claude Code as usual (`/<name>`, in the terminal, the desktop app, or `claude -p`). The workflow tells Claude to write short progress lines as it goes (`[docket-step 2.1]`, `[docket-round 2 1/3]`, `[docket-verdict 2.2 FAIL]`, `[docket-done PASS]`), and docket-skills reads them from the session history, every 3 seconds while **Workflows** is open.
