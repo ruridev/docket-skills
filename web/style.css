@@ -263,6 +263,21 @@ a.icon-btn { color: var(--muted); }
   .side { flex: none; max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--border); }
 }
 
+/* workflow editor */
+.wf-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.wf-form .wide { grid-column: 1 / -1; }
+.wf-form select, .wf-row select, .wf-row input { height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font-size: 13px; min-width: 0; }
+.wf-form select { height: 36px; }
+.wf-steps { display: flex; flex-direction: column; gap: 8px; }
+.wf-step { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.wf-step.loop { border-style: dashed; }
+.wf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wf-row .grow { flex: 1 1 200px; }
+.wf-no { flex: none; min-width: 28px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wf-tools { margin-left: auto; display: inline-flex; }
+.wf-inner { margin-left: 28px; display: flex; flex-direction: column; gap: 8px; }
+.wf-inner .wf-step { background: var(--panel); }
+
 /* side panel: an item's detail beside the current screen */
 .peek { flex: 0 0 min(560px, 48vw); min-width: 0; display: flex; flex-direction: column; background: var(--bg); border-left: 1px solid var(--border); box-shadow: -8px 0 24px rgba(1, 4, 9, .08); }
 .peek-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border); }

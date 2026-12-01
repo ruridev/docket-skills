@@ -54,6 +54,25 @@ The history is read once in full, then only what was added since, at most every 
 
 To know who chained what, docket-skills also keeps the order of calls per session: the skill, the time, and whether a prompt was typed before it. Nothing you typed is kept.
 
+## Workflows
+
+**Workflows** (in the header) makes skills that run other skills in order. Start from scratch, or press **Make a workflow of this order** on a workflow candidate.
+
+A workflow is a list of steps:
+
+| Step | What Claude is told to do |
+| --- | --- |
+| Run a skill | Run that skill with the Skill tool, with your extra instructions if any. |
+| Hand to an agent | Hand the task to that agent with the Agent tool. |
+| Check (gate) | Go on only if the check passes; otherwise stop and say what failed. |
+| Repeat | Repeat the steps inside, at most N times (1 to 10), until a check passes; then stop and ask you. Repeats can't be nested. |
+
+A check is one of: a command that must exit with 0, a question you must approve, or a judge skill or agent whose answer must end with a line `PASS` (or `FAIL`). Judging is left to a skill or agent of its own, so the same judge can be reused and shows up in the list and the usage numbers.
+
+Saving writes `SKILL.md` to `~/.claude/skills/<name>/` or to `.claude/skills/<name>/` in a project you added, after you see the diff. The file holds the steps as plain instructions, so it works in Claude Code without docket-skills, and the same steps as JSON in a comment at the end, so docket-skills can open it again. docket-skills edits only skills it made (with that comment); it never replaces a skill you wrote yourself. When it changes one, the old file is kept in `data/snapshots/` first, and if the file changed since the diff was shown, nothing is written.
+
+The steps are instructions for Claude: docket-skills does not run them.
+
 ## Checks
 
 | Check | Means |

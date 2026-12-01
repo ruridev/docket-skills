@@ -8,6 +8,7 @@ import { readJson } from './store.js';
 
 const HEAD_BYTES = 16 * 1024; // enough for any frontmatter
 export const BODY_BYTES = 64 * 1024; // the most the detail view shows
+const WORKFLOW_MARK = '<!-- docket-workflow v1'; // see workflow.js
 
 export const idOf = (...parts) => crypto.createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 12);
 
@@ -232,7 +233,10 @@ export function scan({ claudeDir, claudeJson, projects }) {
     it.id = idOf(it.kind, it.path, it.key || it.name);
     if (!it.invoke && (it.kind === 'skill' || it.kind === 'command' || it.kind === 'agent')) it.invoke = it.name;
     // What the checks need from the frontmatter; the detail view reads the file itself
-    if (it.kind === 'skill') it.fmName = it.fm ? it.fm.name || '' : null;
+    if (it.kind === 'skill') {
+      it.fmName = it.fm ? it.fm.name || '' : null;
+      if ((bodyOf(it) || '').includes(WORKFLOW_MARK)) it.workflow = true; // made with the workflow editor
+    }
     // Reached through a symlink inside its source (the item itself, or a folder between it and
     // ~/.claude / the project / the plugin): where it really is. Links above the source don't count.
     if (it.kind !== 'hook' && it.kind !== 'mcp') {

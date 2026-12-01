@@ -76,3 +76,23 @@ test('switching off only accepts ids from the scan and installed plugins', async
   assert.equal(p.status, 200);
   assert.equal((await s.call('/api/plugins/tidy%40acme/toggle', { method: 'POST', body: { hash: 'stale', on: false } })).status, 409);
 });
+
+test('workflows: preview shows the text and errors, save writes it, and it can be read back', async () => {
+  const w = { name: 'notes-then-pr', description: 'Release notes, then a PR.', steps: [{ type: 'skill', ref: 'release-notes' }, { type: 'gate', check: { by: 'human', ask: 'Open it?' } }, { type: 'skill', ref: 'create-pr' }] };
+  const bad = await s.call('/api/workflows/preview', { method: 'POST', body: { workflow: { ...w, steps: [{ type: 'skill', ref: 'nope' }] }, location: 'user' } });
+  assert.deepEqual(bad.data.errors, ['1: unknown skill nope']);
+  const p = await s.call('/api/workflows/preview', { method: 'POST', body: { workflow: w, location: 'user' } });
+  assert.deepEqual(p.data.errors, []);
+  assert.equal(p.data.exists, false);
+  assert.equal((await s.call('/api/workflows/save', { method: 'POST', body: { workflow: w, location: '/not/registered', hash: p.data.hash } })).status, 400);
+  assert.equal((await s.call('/api/workflows/save', { method: 'POST', body: { workflow: w, location: 'user', hash: p.data.hash } })).status, 200);
+  const inv = await s.call('/api/inventory');
+  const it = inv.data.items.find((i) => i.name === 'notes-then-pr');
+  assert.equal(it.workflow, true);
+  const back = await s.call(`/api/workflows/${it.id}`);
+  assert.equal(back.data.location, 'user');
+  assert.equal(back.data.workflow.steps[1].check.ask, 'Open it?');
+  // a skill made by hand is not a workflow
+  const plain = inv.data.items.find((i) => i.name === 'release-notes');
+  assert.equal((await s.call(`/api/workflows/${plain.id}`)).status, 404);
+});

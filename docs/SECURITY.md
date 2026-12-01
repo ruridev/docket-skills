@@ -9,7 +9,8 @@ Please report security problems privately through [GitHub's private vulnerabilit
 ## What docket-skills reads and writes
 
 - **Reads**: `~/.claude` (skills, agents, commands, settings, plugins and session history), `~/.claude.json`, and the project folders you add. The API accepts item ids from its own scan, never file paths, so it can't be pointed at other files.
-- **Writes**, only when you press a button and confirm: it moves a skill folder out of `~/.claude/skills` (and back), and it changes one plugin's value in `~/.claude/settings.json`, after a snapshot. Everything else it writes is in `data/`.
+- **Writes**, only when you press a button and confirm: it moves a skill folder out of `~/.claude/skills` (and back), it changes one plugin's value in `~/.claude/settings.json` after a snapshot, and it saves workflow skills it made to `~/.claude/skills/<name>/SKILL.md` or `.claude/skills/<name>/SKILL.md` in a project you added (never over a skill it didn't make). Everything else it writes is in `data/`.
+- A workflow skill tells Claude to run the commands you put in its checks. Claude Code asks for permission as usual before running them; docket-skills itself runs nothing.
 - **Keeps** in `data/`: the account, the registered project folders, daily usage totals (counts, token numbers, the folder name a call ran in, the path of the skill folder), snapshots of `settings.json` and skills you switched off. It never stores prompts, skill arguments or replies from your session history.
 - **Shows** the text of skill, agent, command and instruction files as plain text, never as HTML. Values that look like secrets in hook commands, and the values of MCP server `env` and headers, are hidden.
 - It runs no commands and sends nothing anywhere. There is no telemetry.

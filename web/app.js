@@ -21,6 +21,7 @@ let flows = null; // { flows: [...] } from /api/flows
 const ui = {
   view: 'list', flow: '', // the list, or workflow candidates
   peek: null, // { id, tab }: an item shown in the side panel
+  wf: null, // the workflow being edited: { id (null when new), draft, location, preview }
   sel: '', tab: 'usage', range: '30d',
   q: '', kind: 'all', showOff: false, sort: 'calls',
   open: loadJson('docket-skills-open', { user: true }), more: {},
@@ -214,6 +215,7 @@ function alertText(found) {
 // ---------- sidebar ----------
 function renderSide() {
   if (ui.view === 'flows') return renderFlowsSide();
+  if (ui.view === 'workflows') return renderWfSide();
   const side = $('#side');
   if (!inv) { side.innerHTML = `<div class="side-empty">${esc(tr('loading'))}</div>`; return; }
   const visible = inv.items.filter((it) => ui.showOff || !isOff(it));
@@ -258,6 +260,7 @@ function renderSide() {
 // ---------- detail ----------
 function renderDetail() {
   if (ui.view === 'flows') return renderFlowDetail();
+  if (ui.view === 'workflows') return renderWfEditor();
   const box = $('#detail');
   if (!inv) { box.innerHTML = ''; return; }
   if (ui.sel.startsWith('hook:')) return renderHookEvent(box, ui.sel.slice(5));
@@ -394,7 +397,7 @@ const flowKey = (f) => f.steps.join('>');
 const nameOf = (id) => { const t = byId(id); return t ? t.invoke || t.name : '?'; };
 
 function renderViews() {
-  $('#views').innerHTML = `<div class="seg" role="group" aria-label="${esc(tr('view'))}">${[['list', 'vList'], ['flows', 'vFlows']].map(([v, l]) => `<button type="button" class="${ui.view === v ? 'on' : ''}" data-view="${v}" aria-pressed="${ui.view === v}">${esc(tr(l))}</button>`).join('')}</div>`;
+  $('#views').innerHTML = `<div class="seg" role="group" aria-label="${esc(tr('view'))}">${[['list', 'vList'], ['flows', 'vFlows'], ['workflows', 'vWorkflows']].map(([v, l]) => `<button type="button" class="${ui.view === v ? 'on' : ''}" data-view="${v}" aria-pressed="${ui.view === v}">${esc(tr(l))}</button>`).join('')}</div>`;
 }
 
 async function loadFlows() {
@@ -443,9 +446,180 @@ function renderFlowDetail() {
       ${kpi(tr('kMixed'), fmtN(f.mixed), tr('kMixedSub'))}
       ${kpi(tr('kLast'), fmtDay(f.last), '')}
     </div>
+    <div><button class="btn btn-primary" type="button" data-act="flowToWorkflow">${esc(tr('makeWorkflow'))}</button></div>
     <div class="file"><div class="file-head"><span class="mono">${esc(f.draft.name)}/SKILL.md</span><span class="grow"></span><span>${esc(tr('draftNote'))}</span>
       <button class="btn btn-sm" type="button" data-act="copyDraft">${esc(tr('copyDraft'))}</button></div>
       <pre>${esc(f.draft.text)}</pre></div>`;
+}
+
+// ---------- workflow editor ----------
+const skillRefs = () => [...new Set(inv.items.filter((i) => i.kind === 'skill' && !isOff(i)).map((i) => i.invoke))].sort();
+const agentRefs = () => [...new Set(inv.items.filter((i) => i.kind === 'agent' && !isOff(i)).map((i) => i.invoke))].sort();
+const newStep = (type) => (type === 'agent' ? { type, ref: agentRefs()[0] || '', note: '' }
+  : type === 'gate' ? { type, check: { by: 'human', ask: '' } }
+  : type === 'loop' ? { type, max: 3, until: { by: 'script', run: '' }, steps: [newStep('skill')] }
+  : { type: 'skill', ref: skillRefs()[0] || '', note: '' });
+const newCheck = (by) => (by === 'script' ? { by, run: '' } : by === 'skill' ? { by, ref: skillRefs()[0] || '' } : by === 'agent' ? { by, ref: agentRefs()[0] || '' } : { by: 'human', ask: '' });
+const locationLabel = (loc) => (loc === 'user' ? '~/.claude/skills' : `${inv.items.find((i) => i.owner === loc)?.ownerLabel || loc.split(/[\\/]/).pop()} / .claude/skills`);
+
+// "2" is the 2nd step, "2.1" the 1st step inside the loop at 2
+function stepAt(path) {
+  const ix = path.split('.').map((n) => Number(n) - 1);
+  let list = ui.wf.draft.steps;
+  for (let i = 0; i < ix.length - 1; i++) list = list[ix[i]].steps;
+  return { list, i: ix[ix.length - 1] };
+}
+
+function startWorkflow(draft, id = null, location = 'user') {
+  ui.view = 'workflows';
+  ui.wf = { id, draft, location, preview: null };
+  ui.peek = null;
+  render();
+  previewSoon(0);
+}
+
+async function openWorkflow(id) {
+  const r = await api(`/api/workflows/${encodeURIComponent(id)}`);
+  if (!r.ok) return toast(tr('errGeneric', { message: r.data.error || r.status }));
+  startWorkflow(r.data.workflow, id, r.data.location);
+}
+
+function renderWfSide() {
+  const side = $('#side');
+  if (!inv) { side.innerHTML = `<div class="side-empty">${esc(tr('loading'))}</div>`; return; }
+  const list = inv.items.filter((i) => i.workflow);
+  side.innerHTML = `<div class="side-tools"><button class="btn btn-primary" type="button" data-act="newWorkflow">${esc(tr('newWorkflow'))}</button>
+      <p class="m0 small muted">${esc(tr('wfSideHelp'))}</p></div>
+    <nav class="side-list" aria-label="${esc(tr('vWorkflows'))}"><div class="grp-body" style="padding:8px 0 0">
+      ${list.map((it) => `<button class="row-btn${ui.wf?.id === it.id ? ' on' : ''}" type="button" data-wfopen="${it.id}"><span class="nm">${esc(it.name)}</span><span class="c">${esc(it.source === 'user' ? '~/.claude' : it.ownerLabel)}</span></button>`).join('') || `<div class="side-empty">${esc(tr('noWorkflows'))}</div>`}
+    </div></nav>`;
+}
+
+function checkHtml(c, path, field) {
+  const by = ['script', 'human', 'skill', 'agent'].map((b) => `<option value="${b}"${c.by === b ? ' selected' : ''}>${esc(tr(`by_${b}`))}</option>`).join('');
+  const refSel = (refs) => `<select data-wfp="${path}" data-f="${field}.ref" aria-label="${esc(tr(`by_${c.by}`))}">${refs.map((r) => `<option${r === c.ref ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>`;
+  const input = c.by === 'script' ? `<input class="mono grow" data-wfp="${path}" data-f="${field}.run" value="${esc(c.run || '')}" placeholder="npm test" aria-label="${esc(tr('by_script'))}">`
+    : c.by === 'human' ? `<input class="grow" data-wfp="${path}" data-f="${field}.ask" value="${esc(c.ask || '')}" placeholder="${esc(tr('askPh'))}" aria-label="${esc(tr('by_human'))}">`
+    : refSel(c.by === 'skill' ? skillRefs() : agentRefs());
+  return `<select data-wfp="${path}" data-f="${field}.by" data-structural aria-label="${esc(tr('checkBy'))}">${by}</select>${input}${c.by === 'skill' || c.by === 'agent' ? `<span class="small muted">${esc(tr('passFailNote'))}</span>` : ''}`;
+}
+
+function stepHtml(st, path, inLoop) {
+  const types = ['skill', 'agent', 'gate', ...(inLoop ? [] : ['loop'])].map((t) => `<option value="${t}"${st.type === t ? ' selected' : ''}>${esc(tr(`st_${t}`))}</option>`).join('');
+  let body = '';
+  if (st.type === 'skill' || st.type === 'agent') {
+    const refs = st.type === 'skill' ? skillRefs() : agentRefs();
+    body = `<select data-wfp="${path}" data-f="ref" aria-label="${esc(tr(`st_${st.type}`))}">${refs.map((r) => `<option${r === st.ref ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>
+      <input class="grow" data-wfp="${path}" data-f="note" value="${esc(st.note || '')}" placeholder="${esc(tr('notePh'))}" aria-label="${esc(tr('notePh'))}">`;
+  } else if (st.type === 'gate') {
+    body = checkHtml(st.check, path, 'check');
+  } else {
+    body = `<label class="small">${esc(tr('loopMax'))} <input type="number" min="1" max="10" data-wfp="${path}" data-f="max" value="${st.max}" style="width:56px"></label>
+      <span class="small muted">${esc(tr('loopUntil'))}</span>${checkHtml(st.until, path, 'until')}`;
+  }
+  const tools = `<span class="wf-tools"><button class="icon-btn" type="button" data-mv="${path}" data-d="-1" aria-label="${esc(tr('moveUp'))}">↑</button><button class="icon-btn" type="button" data-mv="${path}" data-d="1" aria-label="${esc(tr('moveDown'))}">↓</button><button class="icon-btn" type="button" data-rm="${path}" aria-label="${esc(tr('remove'))}">✕</button></span>`;
+  return `<div class="wf-step${st.type === 'loop' ? ' loop' : ''}">
+      <div class="wf-row"><span class="wf-no">${esc(path)}</span><select data-wfp="${path}" data-f="type" data-structural aria-label="${esc(tr('stepType'))}">${types}</select>${body}${tools}</div>
+      ${st.type === 'loop' ? `<div class="wf-inner">${st.steps.map((x, i) => stepHtml(x, `${path}.${i + 1}`, true)).join('')}
+        <button class="more" type="button" data-add="${path}">+ ${esc(tr('addStep'))}</button></div>` : ''}
+    </div>`;
+}
+
+function renderWfEditor() {
+  const box = $('#detail');
+  if (!inv) { box.innerHTML = ''; return; }
+  if (!ui.wf) { box.innerHTML = `<div class="empty-d">${esc(tr('wfEmpty'))}</div>`; return; }
+  const w = ui.wf.draft;
+  const existing = !!ui.wf.id;
+  const locs = ['user', ...inv.projects.map((p) => p.path)];
+  box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line"><h1>${esc(existing ? w.name : tr('newWorkflow'))}</h1><span class="tag">${esc(tr('vWorkflows'))}</span></div>
+      <p>${esc(tr('wfHelp'))}</p></div></div>
+    <div class="wf-form">
+      <label class="field">${esc(tr('wfName'))}<input data-wf="name" class="mono" value="${esc(w.name)}" placeholder="my-workflow"${existing ? ' disabled' : ''}></label>
+      <label class="field">${esc(tr('wfWhere'))}<select data-wf="location"${existing ? ' disabled' : ''}>${locs.map((l) => `<option value="${esc(l)}"${ui.wf.location === l ? ' selected' : ''}>${esc(locationLabel(l))}</option>`).join('')}</select></label>
+      <label class="field wide">${esc(tr('wfDesc'))}<textarea data-wf="description" placeholder="${esc(tr('wfDescPh'))}">${esc(w.description)}</textarea></label>
+    </div>
+    <section class="panel"><h3>${esc(tr('wfSteps'))}</h3>
+      <div class="wf-steps">${w.steps.map((x, i) => stepHtml(x, String(i + 1), false)).join('')}</div>
+      <div><button class="more" type="button" data-add="">+ ${esc(tr('addStep'))}</button></div>
+    </section>
+    <div id="wfErrors"></div>
+    <div><button class="btn btn-primary" type="button" data-act="saveWorkflow" id="wfSave">${esc(tr('save'))}</button></div>
+    <div class="file"><div class="file-head"><span class="mono" id="wfFile">SKILL.md</span><span class="grow"></span><span>${esc(tr('wfPreviewNote'))}</span></div><pre id="wfPreview">${esc(ui.wf.preview?.text || '')}</pre></div>`;
+  showPreview();
+}
+
+// The SKILL.md text and the problems, from the server; drawn without redrawing the form
+let previewTimer = 0;
+function previewSoon(ms = 350) {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(runPreview, ms);
+}
+async function runPreview() {
+  if (!ui.wf) return;
+  const r = await api('/api/workflows/preview', { method: 'POST', body: { workflow: ui.wf.draft, location: ui.wf.location } });
+  if (!ui.wf) return;
+  ui.wf.preview = r.ok ? r.data : null;
+  showPreview();
+}
+const wfErrText = (e) => (I18N.en[`wfErr_${e}`] ? tr(`wfErr_${e}`) : e);
+function showPreview() {
+  const p = ui.wf?.preview;
+  if (!p || ui.view !== 'workflows') return;
+  const pre = $('#wfPreview');
+  if (pre) pre.textContent = p.text || '';
+  const errs = $('#wfErrors');
+  if (errs) errs.innerHTML = p.errors.length ? `<div class="notice err"><span>${esc(tr('wfProblems'))}</span><span>${p.errors.map((e) => esc(wfErrText(e))).join(' · ')}</span></div>` : '';
+  const btn = $('#wfSave');
+  if (btn) btn.disabled = !!p.errors.length;
+  const file = $('#wfFile');
+  if (file && p.file) file.textContent = p.file;
+}
+
+function openWfSave() {
+  const p = ui.wf?.preview;
+  if (!p || p.errors.length) return;
+  modal = { type: 'wfsave' };
+  $('#modal').innerHTML = `<div class="overlay" data-overlay><section class="dlg toggle-dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <div class="dlg-head"><h2 id="dlgTitle">${esc(tr(p.exists ? 'wfUpdateTitle' : 'wfCreateTitle', { name: ui.wf.draft.name }))}</h2></div>
+    <div class="dlg-body">
+      <p class="m0">${esc(tr(p.exists ? 'wfUpdateText' : 'wfCreateText'))}</p>
+      <div class="diff"><div class="file-head"><span class="mono">${esc(p.file)}</span></div>
+        <pre>${p.diff.map((l) => (l.t === '…' ? '<span class="d-gap">…</span>' : `<span class="d-${l.t === '-' ? 'del' : l.t === '+' ? 'add' : 'ctx'}">${esc(l.t)} ${esc(l.s)}</span>`)).join('\n')}</pre></div>
+      <div class="dlg-foot">
+        <button class="btn" type="button" data-act="close">${esc(tr('cancel'))}</button>
+        <button class="btn btn-primary" type="button" data-act="doSaveWorkflow">${esc(tr('save'))}</button>
+      </div></div></section></div>`;
+}
+
+async function doSaveWorkflow() {
+  const p = ui.wf.preview;
+  const r = await api('/api/workflows/save', { method: 'POST', body: { workflow: ui.wf.draft, location: ui.wf.location, hash: p.hash } });
+  closeModal();
+  if (r.status === 409) { toast(tr(r.data.error === 'not_workflow' ? 'wfErr_not_workflow' : 'wfConflict')); return previewSoon(0); }
+  if (!r.ok) return toast(tr('errGeneric', { message: (r.data.errors || [r.data.error]).join(', ') }));
+  toast(tr('wfSaved'));
+  await loadInventory();
+  const it = inv.items.find((i) => i.workflow && i.name === ui.wf.draft.name && (ui.wf.location === 'user' ? i.source === 'user' : i.owner === ui.wf.location));
+  if (it) ui.wf.id = it.id;
+  render();
+  previewSoon(0);
+}
+
+// Typing changes the draft only; a change of type or check kind redraws the form
+function onWfInput(el) {
+  if (el.dataset.wf) {
+    ui.wf[el.dataset.wf === 'location' ? 'location' : 'draft'] = el.dataset.wf === 'location' ? el.value : { ...ui.wf.draft, [el.dataset.wf]: el.value };
+    return previewSoon();
+  }
+  const { list, i } = stepAt(el.dataset.wfp);
+  const f = el.dataset.f;
+  if (f === 'type') list[i] = newStep(el.value);
+  else if (f.endsWith('.by')) { const key = f.split('.')[0]; list[i][key] = newCheck(el.value); }
+  else if (f.includes('.')) { const [key, sub] = f.split('.'); list[i][key] = { ...list[i][key], [sub]: el.value }; }
+  else list[i][f] = f === 'max' ? Number(el.value) : el.value;
+  if ('structural' in el.dataset) renderWfEditor();
+  previewSoon();
 }
 
 let usageTimer = 0;
@@ -703,6 +877,22 @@ document.addEventListener('click', async (e) => {
   }
   if (d.flow) { ui.flow = d.flow; renderSide(); return renderDetail(); }
   if (d.goto) return openPeek(d.goto);
+  if (d.wfopen) return openWorkflow(d.wfopen);
+  if (d.add !== undefined && ui.wf) {
+    const list = d.add ? stepAt(d.add).list[stepAt(d.add).i].steps : ui.wf.draft.steps;
+    list.push(newStep('skill'));
+    renderWfEditor();
+    return previewSoon();
+  }
+  if (d.rm && ui.wf) { const { list, i } = stepAt(d.rm); list.splice(i, 1); renderWfEditor(); return previewSoon(); }
+  if (d.mv && ui.wf) {
+    const { list, i } = stepAt(d.mv);
+    const j = i + Number(d.d);
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    renderWfEditor();
+    return previewSoon();
+  }
   if (d.copy) { try { await navigator.clipboard.writeText(d.copy); toast(tr('copied')); } catch { toast(d.copy); } return; }
   if (d.pane && modal?.type === 'settings') {
     modal.pane = d.pane;
@@ -723,6 +913,14 @@ document.addEventListener('click', async (e) => {
     case 'signOut': await api('/api/auth/logout', { method: 'POST' }); return location.reload();
     case 'savePrices': return savePrices();
     case 'closePeek': return closePeek();
+    case 'newWorkflow': return startWorkflow({ name: '', description: '', steps: [newStep('skill')] });
+    case 'flowToWorkflow': {
+      const f = flows?.flows.find((x) => flowKey(x) === ui.flow);
+      if (!f) return;
+      return startWorkflow({ name: f.draft.name, description: tr('wfFromFlowDesc', { steps: f.steps.map(nameOf).join(' → ') }), steps: f.steps.map((id) => ({ type: 'skill', ref: nameOf(id), note: '' })) });
+    }
+    case 'saveWorkflow': return openWfSave();
+    case 'doSaveWorkflow': return doSaveWorkflow();
     case 'peekToList': {
       ui.view = 'list'; ui.sel = ui.peek.id; ui.tab = ui.peek.tab; ui.peek = null;
       return render();
@@ -751,6 +949,7 @@ document.addEventListener('keydown', (e) => {
   else if (ui.peek) closePeek();
 });
 document.addEventListener('input', (e) => {
+  if (ui.wf && (e.target.dataset?.wf || e.target.dataset?.wfp) && e.target.tagName !== 'SELECT') return onWfInput(e.target);
   if (e.target.id !== 'q') return;
   ui.q = e.target.value;
   renderSide();
@@ -760,6 +959,7 @@ document.addEventListener('input', (e) => {
   q.setSelectionRange(q.value.length, q.value.length);
 });
 document.addEventListener('change', (e) => {
+  if (ui.wf && (e.target.dataset?.wf || e.target.dataset?.wfp) && e.target.tagName === 'SELECT') return onWfInput(e.target);
   if (e.target.id === 'showOff') { ui.showOff = e.target.checked; renderSide(); }
   if (e.target.id === 'sort') { ui.sort = e.target.value; renderSide(); }
   if (e.target.dataset.cand && modal?.type === 'projects') {

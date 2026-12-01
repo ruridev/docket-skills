@@ -8,6 +8,7 @@ import { UsageIndex, summarize } from './usage.js';
 import { diagnose, relations } from './checks.js';
 import { findFlows, draftSkill } from './flows.js';
 import { daysOf } from './usage.js';
+import { normalize, parse as parseWorkflow, render as renderWorkflow, preview as previewWorkflow, save as saveWorkflow } from './workflow.js';
 import { disableSkill, restoreSkill, disabledList, togglePreview, toggleApply, snapshotList, snapshotRestore } from './disable.js';
 import { loadPrices, validatePrices, savePrices, dollars } from './price.js';
 
@@ -101,6 +102,38 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       const flows = findFlows({ totals: usage.totals, items, since }).map((f) => ({ ...f, draft: draftSkill(f, items) }));
       return { status: 200, body: { flows, range, progress: usage.progress } };
     }
+    // ---------- workflow skills ----------
+    // What a step may call: the skills and agents that are on
+    const refsOf = (items) => ({
+      skill: new Set(items.filter((i) => i.kind === 'skill' && i.enabled !== false).map((i) => i.invoke)),
+      agent: new Set(items.filter((i) => i.kind === 'agent' && i.enabled !== false).map((i) => i.invoke)),
+    });
+    const wfCtx = () => ({ claudeDir, dataDir, projects: projects.all() });
+    if (parts[0] === 'workflows' && parts[1] && !['preview', 'save'].includes(parts[1]) && m === 'GET') {
+      const it = find(parts[1]);
+      if (!it || !it.workflow) return { status: 404, body: { error: 'not_found' } };
+      const w = parseWorkflow(bodyOf(it));
+      if (!w) return { status: 404, body: { error: 'not_found' } };
+      return { status: 200, body: { workflow: w, location: it.source === 'user' ? 'user' : it.owner } };
+    }
+    if (parts[0] === 'workflows' && parts[1] === 'preview' && m === 'POST') {
+      const body = await readBody(req);
+      const { value, errors } = normalize(body.workflow, refsOf((last || rescan()).items));
+      if (errors.length) return { status: 200, body: { errors, text: renderWorkflow(value) } };
+      const p = previewWorkflow(value, String(body.location || ''), wfCtx());
+      if (p.error) return { status: 200, body: { errors: [p.error], text: renderWorkflow(value) } };
+      return { status: 200, body: { errors: [], ...p } };
+    }
+    if (parts[0] === 'workflows' && parts[1] === 'save' && m === 'POST') {
+      const body = await readBody(req);
+      const { value, errors } = normalize(body.workflow, refsOf((last || rescan()).items));
+      if (errors.length) return { status: 400, body: { error: 'invalid', errors } };
+      const r = saveWorkflow(value, String(body.location || ''), String(body.hash || ''), wfCtx());
+      if (r.error) return { status: r.error === 'conflict' || r.error === 'not_workflow' ? 409 : 400, body: { error: r.error } };
+      rescan();
+      return { status: 200, body: { ok: true } };
+    }
+
     if (parts[0] === 'usage' && parts[1] === 'reindex' && m === 'POST') {
       await usage.run;
       usage.reset();

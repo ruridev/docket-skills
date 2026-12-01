@@ -51,7 +51,7 @@ test('every view renders, and text from files is escaped', async () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'web', 'i18n.js'), 'utf8'), ctx);
   const app = fs.readFileSync(path.join(ROOT, 'web', 'app.js'), 'utf8')
     // let the test call into the app
-    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
+    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
   vm.runInContext(app, ctx);
   const t = ctx.window.__t;
   await t.loadInventory();
@@ -111,6 +111,25 @@ test('every view renders, and text from files is escaped', async () => {
   assert.ok(!/data-act="disable"/.test(els.get('peek').innerHTML), 'no switch-off button in the side panel');
   t.closePeek();
   assert.equal(els.get('peek').hidden, true);
+  t.ui.view = 'list';
+
+  // Workflow editor: build one, see the SKILL.md, save it
+  t.startWorkflow({ name: 'notes-flow', description: 'Release notes, then a PR.', steps: [{ type: 'skill', ref: 'release-notes', note: '' }] });
+  assert.match(els.get('detail').innerHTML, /data-wf="name"/);
+  t.ui.wf.draft.steps.push({ type: 'skill', ref: 'create-pr', note: '' });
+  // Turning step 2 into a loop gives it a check and one step inside
+  t.onWfInput({ dataset: { wfp: '2', f: 'type', structural: '' }, value: 'loop' });
+  assert.equal(t.ui.wf.draft.steps[1].type, 'loop');
+  assert.match(els.get('detail').innerHTML, /data-wfp="2\.1"/);
+  t.onWfInput({ dataset: { wfp: '2', f: 'until.run' }, value: 'npm test' });
+  await t.runPreview();
+  assert.deepEqual(t.ui.wf.preview.errors, []);
+  assert.match(t.ui.wf.preview.text, /until this check passes: run `npm test`/);
+  t.openWfSave();
+  assert.match(els.get('modal').innerHTML, /notes-flow/);
+  await t.doSaveWorkflow();
+  assert.ok(fs.existsSync(path.join(h.claudeDir, 'skills', 'notes-flow', 'SKILL.md')));
+  assert.ok(t.ui.wf.id, 'the saved workflow is now open for editing');
   t.ui.view = 'list';
 
   // Dialogs
