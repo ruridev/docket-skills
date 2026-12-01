@@ -1,6 +1,8 @@
 // Screen text in three languages. {name} style placeholders are filled by tr().
 window.I18N = {
   ko: {
+    prices: "단가표", pricesHelp: "모델별 100만 토큰당 달러입니다. 세션 기록에 나온 모델이 모두 나옵니다. 비워 둔 모델은 토큰만 보이고 비용은 —로 표시됩니다. 이 PC의 data/prices.json에 저장됩니다.", tCw5: "캐시 쓰기 5분", tCw1: "캐시 쓰기 1시간", save: "저장", saved: "저장했습니다.", errPrice: "0 이상의 숫자를 넣어 주세요.", noModels: "아직 세션 기록에서 찾은 모델이 없습니다.",
+    who_human: "사람", who_auto: "자동 (claude -p)", humanAuto: "사람 {h} · 자동 {a}", kCalls: "호출 ({range})", kTokens: "토큰", perCall: "호출당 {n}", kCost: "추정 비용", kAllTime: "누적 (Claude Code 집계)", allTimeNote: "기간과 상관없는 전체 횟수", kLast: "마지막 사용", never: "기록 없음", estimate: "추정", partlyPriced: "단가 없는 모델은 빠짐", noPrices: "단가표가 비어 있음", noPricesShort: "단가표 없음 · 토큰만 표시", dailyCalls: "일별 호출", weeklyCalls: "주별 호출", byProject: "프로젝트별", byModel: "모델별 토큰", model: "모델", tIn: "입력", tOut: "출력", tCw: "캐시 쓰기", tCr: "캐시 읽기", calls: "호출", about: "약", priceAsOf: "추정 · 단가 기준 {d}", unused: "안 쓰는 skill", checks: "진단", errWarn: "오류 {e} · 경고 {w}", reading: "세션 기록 읽는 중 {done} / {total}", readFiles: "세션 기록 {n}개 · {t}에 읽음",
     gPlugins: '플러그인', gProject: '프로젝트 · {name}', srcUser: '전역', srcPlugin: '플러그인 · {name}', srcProject: '프로젝트 · {name}',
     k_skill: 'skill', k_agent: 'agent', k_command: 'command', k_hook: 'hook', k_mcp: 'MCP', k_doc: '문서',
     all: '전체', kind: '종류', search: '이름, 설명, 명령 검색', showOff: '꺼진 플러그인 보기', sort: '정렬', inventory: '설정 목록',
@@ -22,6 +24,8 @@ window.I18N = {
     errGeneric: '처리하지 못했습니다: {message}',
   },
   ja: {
+    prices: "単価表", pricesHelp: "モデルごとの 100 万トークンあたりのドルです。セッション履歴に出てきたモデルがすべて並びます。空欄のモデルはトークンだけを表示し、コストは — になります。この PC の data/prices.json に保存されます。", tCw5: "キャッシュ書き込み 5 分", tCw1: "キャッシュ書き込み 1 時間", save: "保存", saved: "保存しました。", errPrice: "0 以上の数を入れてください。", noModels: "セッション履歴にモデルがまだ見つかりません。",
+    who_human: "手動", who_auto: "自動 (claude -p)", humanAuto: "手動 {h} · 自動 {a}", kCalls: "呼び出し ({range})", kTokens: "トークン", perCall: "1 回あたり {n}", kCost: "推定コスト", kAllTime: "累計 (Claude Code の集計)", allTimeNote: "期間に関係ない全体の回数", kLast: "最終使用", never: "記録なし", estimate: "推定", partlyPriced: "単価のないモデルは含まない", noPrices: "単価表が空です", noPricesShort: "単価表なし · トークンのみ表示", dailyCalls: "日別の呼び出し", weeklyCalls: "週別の呼び出し", byProject: "プロジェクト別", byModel: "モデル別トークン", model: "モデル", tIn: "入力", tOut: "出力", tCw: "キャッシュ書き込み", tCr: "キャッシュ読み込み", calls: "呼び出し", about: "約", priceAsOf: "推定 · 単価の基準日 {d}", unused: "使っていない skill", checks: "診断", errWarn: "エラー {e} · 警告 {w}", reading: "セッション履歴を読み込み中 {done} / {total}", readFiles: "セッション履歴 {n} 件 · {t} に読み込み",
     gPlugins: 'プラグイン', gProject: 'プロジェクト · {name}', srcUser: 'グローバル', srcPlugin: 'プラグイン · {name}', srcProject: 'プロジェクト · {name}',
     k_skill: 'skill', k_agent: 'agent', k_command: 'command', k_hook: 'hook', k_mcp: 'MCP', k_doc: 'ドキュメント',
     all: 'すべて', kind: '種類', search: '名前・説明・コマンドで検索', showOff: 'オフのプラグインも表示', sort: '並び順', inventory: '設定一覧',
@@ -43,6 +47,8 @@ window.I18N = {
     errGeneric: '処理できませんでした: {message}',
   },
   en: {
+    prices: "Prices", pricesHelp: "Dollars per million tokens, per model. Every model in your session history is listed. A model left empty shows tokens only, and its cost as —. Saved on this PC in data/prices.json.", tCw5: "Cache write 5m", tCw1: "Cache write 1h", save: "Save", saved: "Saved.", errPrice: "Enter numbers of 0 or more.", noModels: "No models found in your session history yet.",
+    who_human: "You", who_auto: "Automated (claude -p)", humanAuto: "you {h} · automated {a}", kCalls: "Calls ({range})", kTokens: "Tokens", perCall: "{n} per call", kCost: "Estimated cost", kAllTime: "All time (Claude Code's count)", allTimeNote: "Not limited to the period", kLast: "Last used", never: "Never", estimate: "estimate", partlyPriced: "models without a price left out", noPrices: "The price table is empty", noPricesShort: "No price table · tokens only", dailyCalls: "Calls per day", weeklyCalls: "Calls per week", byProject: "By project", byModel: "Tokens by model", model: "Model", tIn: "Input", tOut: "Output", tCw: "Cache write", tCr: "Cache read", calls: "Calls", about: "about", priceAsOf: "estimate · prices as of {d}", unused: "Unused skills", checks: "Checks", errWarn: "{e} errors · {w} warnings", reading: "Reading session history {done} / {total}", readFiles: "{n} session files · read at {t}",
     gPlugins: 'Plugins', gProject: 'Project · {name}', srcUser: 'Global', srcPlugin: 'Plugin · {name}', srcProject: 'Project · {name}',
     k_skill: 'skill', k_agent: 'agent', k_command: 'command', k_hook: 'hook', k_mcp: 'MCP', k_doc: 'doc',
     all: 'All', kind: 'Kind', search: 'Search names, descriptions, commands', showOff: 'Show plugins that are off', sort: 'Sort', inventory: 'Setup list',

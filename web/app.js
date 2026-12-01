@@ -82,7 +82,7 @@ function renderSettings() {
       </span>`).join('')}</span>
       <span class="hint">${esc(tr(label))}</span></button>`).join('');
   const langs = Object.entries(LANGS).map(([id, label]) => `<button type="button" class="radio${lang === id ? ' on' : ''}" role="radio" aria-checked="${lang === id}" data-lang-pick="${id}"><span class="ring"></span>${esc(label)}</button>`).join('');
-  const panes = [['theme', 'theme'], ['lang', 'language'], ['account', 'account']];
+  const panes = [['theme', 'theme'], ['lang', 'language'], ['prices', 'prices'], ['account', 'account']];
   $('#modal').innerHTML = `<div class="overlay" data-overlay><section class="dlg settings-dlg" role="dialog" aria-modal="true" aria-label="${esc(tr('settings'))}">
     <div class="dlg-head"><h2>${esc(tr('settings'))}</h2><span class="grow"></span>
       <button class="icon-btn" type="button" data-act="close" aria-label="${esc(tr('close'))}">${closeIcon}</button></div>
@@ -94,11 +94,41 @@ function renderSettings() {
         ? `<h3>${esc(tr('theme'))}</h3><p>${esc(tr('themeHelp'))}</p><div class="theme-grid" role="radiogroup" aria-label="${esc(tr('theme'))}">${cards}</div>`
         : pane === 'lang'
         ? `<h3>${esc(tr('language'))}</h3><p>${esc(tr('langHelp'))}</p><div class="radios" role="radiogroup" aria-label="${esc(tr('language'))}">${langs}</div>`
+        : pane === 'prices'
+        ? pricesHtml()
         : `<h3>${esc(tr('account'))}</h3><p>${esc(tr('signedInAs', { name: modal.user || '' }))}</p>
           <div><button class="btn" type="button" data-act="signOut">${esc(tr('signOut'))}</button></div>
           <p>${esc(tr('resetHelp'))}</p><p><code class="mono">node server/index.js --reset-password</code></p>`}
       </div>
     </div></section></div>`;
+}
+
+// Price table: every model seen in your history, plus any already priced. $ per million tokens.
+const PRICE_FIELDS = [['in', 'tIn'], ['out', 'tOut'], ['cw5', 'tCw5'], ['cw1', 'tCw1'], ['cr', 'tCr']];
+function pricesHtml() {
+  const p = modal.prices;
+  if (!p) return `<h3>${esc(tr('prices'))}</h3><p>${esc(tr('loading'))}</p>`;
+  const seen = new Set(Object.keys(p.models));
+  for (const u of Object.values(usage?.items || {})) for (const m of u.models || []) seen.add(m.model);
+  const models = [...seen].sort();
+  return `<h3>${esc(tr('prices'))}</h3><p>${esc(tr('pricesHelp'))}</p>
+    ${models.length ? `<div class="tbl-wrap"><table class="tbl price-tbl"><thead><tr><th>${esc(tr('model'))}</th>${PRICE_FIELDS.map(([, l]) => `<th>${esc(tr(l))}</th>`).join('')}</tr></thead><tbody>
+      ${models.map((m) => `<tr data-model="${esc(m)}"><td>${esc(m)}</td>${PRICE_FIELDS.map(([f, l]) => `<td><input type="number" min="0" step="0.01" inputmode="decimal" aria-label="${esc(`${m} ${tr(l)}`)}" data-f="${f}" value="${p.models[m]?.[f] ?? ''}"></td>`).join('')}</tr>`).join('')}
+    </tbody></table></div>
+    <div><button class="btn btn-primary" type="button" data-act="savePrices">${esc(tr('save'))}</button></div>` : `<p>${esc(tr('noModels'))}</p>`}`;
+}
+
+async function savePrices() {
+  const models = {};
+  for (const row of document.querySelectorAll('.price-tbl tr[data-model]')) {
+    const vals = Object.fromEntries([...row.querySelectorAll('input')].map((i) => [i.dataset.f, i.value.trim()]));
+    if (Object.values(vals).every((v) => v === '')) continue; // a row left empty has no price
+    models[row.dataset.model] = Object.fromEntries(Object.entries(vals).map(([f, v]) => [f, Number(v || 0)]));
+  }
+  const r = await api('/api/prices', { method: 'PUT', body: { models } });
+  if (!r.ok) return toast(tr('errPrice'));
+  toast(tr('saved'));
+  loadUsage();
 }
 
 function openSettings() {
@@ -252,8 +282,54 @@ function renderHookEvent(box, ev) {
     </div>`).join('')}</div>`;
 }
 
-// Filled in by the usage and relations code below.
-function usageHtml() { return `<div class="empty-d">${esc(tr('noUsageYet'))}</div>`; }
+// ---------- usage ----------
+const fmtTok = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n || 0));
+const fmtUsd = (v) => (v == null ? '—' : v >= 100 ? `$${Math.round(v).toLocaleString(lang)}` : `$${v.toFixed(2)}`);
+const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString(lang, { month: '2-digit', day: '2-digit' }) : '—');
+const whoLabel = (w) => tr(w === 'auto' ? 'who_auto' : 'who_human');
+
+function usageHtml(it) {
+  if (!usage) return `<div class="empty-d">${esc(tr('noUsageYet'))}</div>`;
+  const u = statOf(it) || { n: 0, human: 0, auto: 0, tok: 0, usd: null, models: [], proj: [], series: null };
+  const per = u.n ? fmtTok(Math.round(u.tok / u.n)) : '—';
+  const series = u.series || [];
+  const max = Math.max(1, ...series.map((b) => b.h + b.a));
+  const mid = usage.first && usage.last ? new Date((Date.parse(usage.first) + Date.parse(usage.last)) / 2).toISOString() : '';
+  const kpi = (l, v, sub) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div><div class="s">${esc(sub)}</div></div>`;
+  const projMax = Math.max(1, ...u.proj.map((p) => p.n));
+  return `<div class="kpis">
+      ${kpi(tr('kCalls', { range: tr(`r_${ui.range}`) }), fmtN(u.n), tr('humanAuto', { h: fmtN(u.human), a: fmtN(u.auto) }))}
+      ${kpi(tr('kTokens'), fmtTok(u.tok), tr('perCall', { n: per }))}
+      ${kpi(tr('kCost'), fmtUsd(u.usd), usage.priced ? (u.unpriced ? tr('partlyPriced') : tr('estimate')) : tr('noPrices'))}
+      ${kpi(tr('kAllTime'), u.allTime == null ? '—' : fmtN(u.allTime), tr('allTimeNote'))}
+      ${kpi(tr('kLast'), u.last ? fmtDay(u.last.at) : '—', u.last ? whoLabel(u.last.who) : tr('never'))}
+    </div>
+    <section class="panel">
+      <div class="legend"><h3>${esc(usage.step === 7 ? tr('weeklyCalls') : tr('dailyCalls'))}</h3><span><i class="c-human"></i>${esc(tr('who_human'))}</span><span><i class="c-auto"></i>${esc(tr('who_auto'))}</span></div>
+      <div class="bars" role="img" aria-label="${esc(tr('humanAuto', { h: u.human, a: u.auto }))}">${(series.length ? series : Array.from({ length: 30 }, () => ({ h: 0, a: 0 }))).map((b) => `<div class="col" title="${b.h + b.a}"><i class="c-auto" style="height:${(b.a / max) * 100}%"></i><i class="c-human" style="height:${(b.h / max) * 100}%"></i></div>`).join('')}</div>
+      <div class="axis"><span>${esc(fmtDay(usage.first))}</span><span>${esc(fmtDay(mid))}</span><span>${esc(fmtDay(usage.last))}</span></div>
+    </section>
+    <div class="cols">
+      <section class="panel"><h3>${esc(tr('byProject'))}</h3>${u.proj.length ? u.proj.map((p) => `<div class="hbar"><span class="nm" title="${esc(p.name)}">${esc(p.name)}</span><span class="track"><i style="width:${(p.n / projMax) * 100}%"></i></span><span class="c">${fmtN(p.n)}</span></div>`).join('') : '<span class="muted small">—</span>'}</section>
+      <section class="panel" style="flex-grow:2"><h3>${esc(tr('byModel'))}</h3>${u.models.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(tr('model'))}</th><th>${esc(tr('tIn'))}</th><th>${esc(tr('tOut'))}</th><th>${esc(tr('tCw'))}</th><th>${esc(tr('tCr'))}</th><th>${esc(tr('kCost'))}</th></tr></thead><tbody>
+        ${u.models.map((m) => `<tr><td>${esc(m.model)}</td><td>${fmtTok(m.in)}</td><td>${fmtTok(m.out)}</td><td>${fmtTok(m.cw5 + m.cw1)}</td><td>${fmtTok(m.cr)}</td><td>${fmtUsd(m.usd)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<span class="muted small">—</span>'}</section>
+    </div>`;
+}
+
+let usageTimer = 0;
+async function loadUsage() {
+  clearTimeout(usageTimer);
+  const r = await api(`/api/usage?range=${ui.range}`);
+  if (r.ok) usage = r.data;
+  renderSummary();
+  renderSide();
+  if (ui.tab === 'usage') renderDetail();
+  // While the history is being read, check again soon
+  if (usage?.progress?.running) usageTimer = setTimeout(loadUsage, 1500);
+}
+
+// Filled in by the relations and switch-off code below.
 function relHtml() { return ''; }
 function actionHtml() { return ''; }
 
@@ -263,12 +339,20 @@ function renderRanges() {
 }
 function renderSummary() {
   if (!inv) { $('#summary').innerHTML = ''; return; }
-  const n = (k) => inv.items.filter((i) => i.kind === k && !isOff(i)).length;
-  $('#summary').innerHTML = `<span class="count">${esc(tr('k_skill'))} <strong>${fmtN(n('skill'))}</strong></span>
-    <span class="count">${esc(tr('k_agent'))} <strong>${fmtN(n('agent'))}</strong></span>
-    <span class="count">${esc(tr('k_command'))} <strong>${fmtN(n('command'))}</strong></span>
-    <span class="count">hook <strong>${fmtN(n('hook'))}</strong></span>
-    <span class="note-r">${esc(tr('scannedAt', { t: new Date(inv.scannedAt).toLocaleTimeString(lang) }))}</span>`;
+  const sum = usage?.sum;
+  const pg = usage?.progress;
+  const diags = inv.diags || [];
+  const errs = diags.filter((d) => d.level === 'err').length;
+  const warns = diags.filter((d) => d.level === 'warn').length;
+  const right = pg?.running
+    ? `<span class="note-r">${esc(tr('reading', { done: fmtN(pg.done), total: fmtN(pg.total) }))} <span class="progress"><i style="width:${pg.total ? (pg.done / pg.total) * 100 : 0}%"></i></span></span>`
+    : `<span class="note-r">${esc(tr('readFiles', { n: fmtN(pg?.total || 0), t: pg?.at ? new Date(pg.at).toLocaleTimeString(lang) : '—' }))}</span>`;
+  $('#summary').innerHTML = sum ? `<span class="count">${esc(tr('calls'))} <strong>${fmtN(sum.calls)}</strong><span class="muted">${esc(tr('humanAuto', { h: fmtN(sum.human), a: fmtN(sum.auto) }))}</span></span>
+    <span class="count">${esc(tr('kTokens'))} <strong>${fmtTok(sum.tok)}</strong></span>
+    <span class="count">${usage.priced ? `${esc(tr('about'))} <strong>${fmtUsd(sum.usd)}</strong><span class="muted">${esc(usage.pricesAsOf ? tr('priceAsOf', { d: usage.pricesAsOf }) : tr('estimate'))}</span>` : `<span class="muted">${esc(tr('noPricesShort'))}</span>`}</span>
+    <span class="count">${esc(tr('unused'))} <strong>${fmtN(sum.unused)}</strong></span>
+    ${errs + warns ? `<span class="count warn">${esc(tr('checks'))} <strong>${fmtN(errs + warns)}</strong><span>${esc(tr('errWarn', { e: errs, w: warns }))}</span></span>` : ''}
+    ${right}` : right;
 }
 
 async function loadInventory() {
@@ -290,15 +374,19 @@ document.addEventListener('click', async (e) => {
   if (t.matches('[data-overlay]')) { if (e.target === t) closeModal(); return; }
   const d = t.dataset;
   if (t.id === 'settingsBtn') return openSettings();
-  if (t.id === 'reloadBtn') return loadInventory();
+  if (t.id === 'reloadBtn') { await loadInventory(); return loadUsage(); }
   if (d.sel) { ui.sel = d.sel; renderSide(); return renderDetail(); }
   if (d.group) { ui.open[d.group] = !ui.open[d.group]; saveJson('docket-skills-open', ui.open); return renderSide(); }
   if (d.more) { ui.more[d.more] = !ui.more[d.more]; return renderSide(); }
   if (d.kind) { ui.kind = d.kind; return renderSide(); }
   if (d.tab) { ui.tab = d.tab; return renderDetail(); }
-  if (d.range) { ui.range = d.range; return render(); }
+  if (d.range) { ui.range = d.range; renderRanges(); return loadUsage(); }
   if (d.copy) { try { await navigator.clipboard.writeText(d.copy); toast(tr('copied')); } catch { toast(d.copy); } return; }
-  if (d.pane && modal?.type === 'settings') { modal.pane = d.pane; return renderSettings(); }
+  if (d.pane && modal?.type === 'settings') {
+    modal.pane = d.pane;
+    if (d.pane === 'prices' && !modal.prices) api('/api/prices').then((r) => { if (modal?.type === 'settings' && r.ok) { modal.prices = r.data; renderSettings(); } });
+    return renderSettings();
+  }
   if (d.themePick !== undefined) { window.docketTheme.apply(d.themePick); return renderSettings(); }
   if (d.langPick) {
     lang = d.langPick;
@@ -310,6 +398,7 @@ document.addEventListener('click', async (e) => {
   switch (d.act) {
     case 'close': return closeModal();
     case 'signOut': await api('/api/auth/logout', { method: 'POST' }); return location.reload();
+    case 'savePrices': return savePrices();
     default:
   }
 });
@@ -338,4 +427,4 @@ function render() {
 }
 
 render();
-loadInventory();
+loadInventory().then(loadUsage);

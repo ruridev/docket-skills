@@ -4,6 +4,8 @@ import path from 'node:path';
 import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR } from './paths.js';
 import { Projects, readJson } from './store.js';
 import { scan, bodyOf } from './scan.js';
+import { UsageIndex, summarize } from './usage.js';
+import { loadPrices, validatePrices, savePrices, dollars } from './price.js';
 
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 const count = (dir, test) => { try { return fs.readdirSync(dir).filter((f) => test(path.join(dir, f), f)).length; } catch { return 0; } };
@@ -51,6 +53,10 @@ export function projectCandidates({ claudeDir, claudeJson, registered }) {
 export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUDE_JSON, dataDir = DATA_DIR } = {}) {
   const projects = new Projects(dataDir);
   let last = null; // the latest scan, for looking items up by id
+  const usage = new UsageIndex({ claudeDir, dataDir });
+  usage.update(); // the first read of the session history starts with the server
+  // Read what is new when the screen asks, at most every 20 seconds
+  const freshen = () => { if (!usage.progress.running && Date.now() - Date.parse(usage.progress.at || 0) > 20_000) usage.update(); };
 
   const rescan = () => { last = { ...scan({ claudeDir, claudeJson, projects: projects.all() }), at: new Date().toISOString() }; return last; };
   const find = (id) => (last || rescan()).items.find((i) => i.id === id) || rescan().items.find((i) => i.id === id);
@@ -69,6 +75,31 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       const it = find(parts[1]);
       if (!it) return { status: 404, body: { error: 'not_found' } };
       return { status: 200, body: { item: it, body: bodyOf(it) } };
+    }
+
+    if (parts[0] === 'usage' && parts.length === 1 && m === 'GET') {
+      freshen();
+      const range = ['7d', '30d', '90d', 'all'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '30d';
+      const prices = loadPrices(dataDir);
+      const items = (last || rescan()).items;
+      const s = summarize({ totals: usage.totals, items, range, prices, dollars, skillUsage: readJson(claudeJson, {}).skillUsage });
+      return { status: 200, body: { ...s, progress: usage.progress, pricesAsOf: prices.asOf, priced: Object.keys(prices.models).length > 0 } };
+    }
+    if (parts[0] === 'usage' && parts[1] === 'reindex' && m === 'POST') {
+      await usage.run;
+      usage.reset();
+      usage.update();
+      return { status: 200, body: { ok: true } };
+    }
+
+    if (parts[0] === 'prices') {
+      if (m === 'GET') { const p = loadPrices(dataDir); return { status: 200, body: { asOf: p.asOf, models: p.models, own: p.own } }; }
+      if (m === 'PUT') {
+        const v = validatePrices((await readBody(req)).models);
+        if (v.error) return { status: 400, body: { error: v.error } };
+        savePrices(dataDir, v.value);
+        return { status: 200, body: { ok: true } };
+      }
     }
 
     if (parts[0] === 'projects' && parts.length === 1) {

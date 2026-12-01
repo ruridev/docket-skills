@@ -58,3 +58,13 @@ test('projects are added by real path, listed as candidates, and removed', async
   assert.ok(inv.data.items.some((i) => i.source === 'project' && i.name === 'deploy'));
   assert.equal((await s.call('/api/projects', { method: 'DELETE', body: { path: p } })).status, 200);
 });
+
+test('usage answers with totals and reading progress; prices are checked before saving', async () => {
+  const u = await s.call('/api/usage?range=7d');
+  assert.equal(u.status, 200);
+  assert.equal(u.data.range, '7d');
+  assert.ok('progress' in u.data && 'sum' in u.data);
+  assert.equal((await s.call('/api/prices', { method: 'PUT', body: { models: { 'm-1': { in: -1 } } } })).status, 400);
+  assert.equal((await s.call('/api/prices', { method: 'PUT', body: { models: { 'm-1': { in: 3, out: 15, cw5: 3.75, cw1: 6, cr: 0.3 } } } })).status, 200);
+  assert.equal((await s.call('/api/prices')).data.models['m-1'].out, 15);
+});

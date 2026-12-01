@@ -1,0 +1,346 @@
+// Counts skill and command calls, and the tokens they used, from Claude Code's session history
+// (~/.claude/projects/**/*.jsonl). Reads each file once and then only what was added since.
+// Keeps daily totals only: prompts, arguments and results are never stored.
+//
+// A call is a Skill tool call or a slash command. Its tokens are the usage of every response after
+// it, up to the next prompt you type in that session. A second call in the same stretch is counted
+// but its tokens stay with the first one.
+// ponytail: each file on its own, so a subagent's tokens (kept in its own file) are not added to
+// the call that started it; join files by session id if that gap matters.
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { readJson, writeJson } from './store.js';
+
+const BASE_DIR = 'Base directory for this skill: ';
+const ZERO = () => ({ in: 0, out: 0, cw5: 0, cw1: 0, cr: 0 });
+
+export const dayOf = (ts) => {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// `sdk-cli` is `claude -p` and the Agent SDK; anything else (cli, claude-desktop, ide…) is you.
+export const whoOf = (entrypoint) => (entrypoint === 'sdk-cli' ? 'auto' : 'human');
+
+function textsOf(content) {
+  if (typeof content === 'string') return [content];
+  return Array.isArray(content) ? content.filter((b) => b && b.type === 'text').map((b) => String(b.text || '')) : [];
+}
+const hasToolResult = (content) => Array.isArray(content) && content.some((b) => b && b.type === 'tool_result');
+
+/** The totals kept on disk: { days: { day: { key: { human, auto, proj } } }, last: { key: { at, who } } }. */
+function emptyTotals() { return { days: {}, last: {} }; }
+
+function bucket(totals, day, key, who) {
+  const d = (totals.days[day] ||= {});
+  const k = (d[key] ||= { human: { n: 0, tok: {} }, auto: { n: 0, tok: {} }, proj: {} });
+  return { k, w: k[who] };
+}
+
+/**
+ * Feeds one parsed record into a file's running state. Exported for tests.
+ * st.pending: a call waiting to learn its skill folder { key, day, who, at, proj, req }
+ * st.open:    the call that takes the tokens of the current stretch { key, day, who, reqs }
+ */
+export function feed(st, rec, totals) {
+  const msg = rec.message || {};
+  const content = msg.content;
+  const req = rec.type === 'assistant' ? rec.requestId || msg.id || null : null;
+
+  // Records Claude Code keeps for itself (attachments, request copies…) say nothing about calls
+  if (rec.type !== 'user' && rec.type !== 'assistant') return;
+
+  const event = (() => {
+    if (rec.type === 'assistant' && Array.isArray(content)) {
+      const use = content.find((b) => b && b.type === 'tool_use' && b.name === 'Skill' && b.input && b.input.skill);
+      if (use) return `skill:${String(use.input.skill).replace(/^\//, '')}`;
+    }
+    if (rec.type === 'user' && !rec.isMeta) {
+      const m = /<command-name>\/?([^<\s]+)<\/command-name>/.exec(textsOf(content).join('\n'));
+      if (m) return `cmd:${m[1]}`;
+    }
+    return null;
+  })();
+  const typed = rec.type === 'user' && !rec.isMeta && !rec.isSidechain && !hasToolResult(content);
+
+  // A pending call is settled by the meta line naming its skill folder. Lines in between (its tool
+  // result, other tools of the same response) wait; a new response, prompt or call settles it by name.
+  if (st.pending) {
+    const dir = rec.type === 'user' && rec.isMeta
+      ? textsOf(content).map((t) => (t.startsWith(BASE_DIR) ? t.slice(BASE_DIR.length).split('\n')[0].trim() : '')).find(Boolean) : '';
+    if (dir) { settle(st, totals, `dir:${dir}`); return; }
+    const newResponse = req && req !== st.pending.req;
+    if (!event && !typed && !newResponse) return;
+    settle(st, totals, st.pending.key);
+  }
+
+  // A prompt you typed ends the stretch
+  if (typed) st.open = null;
+
+  if (event) {
+    const day = dayOf(rec.timestamp);
+    if (day) st.pending = { key: event, day, who: whoOf(rec.entrypoint), at: rec.timestamp, proj: rec.cwd ? path.basename(rec.cwd) : '', req };
+    return;
+  }
+
+  if (rec.type === 'assistant' && msg.usage && st.open) {
+    // One response is written as several lines that repeat the same usage
+    if (req && st.open.reqs.includes(req)) return;
+    if (req) { st.open.reqs.push(req); if (st.open.reqs.length > 50) st.open.reqs.shift(); }
+    const u = msg.usage;
+    const cc = u.cache_creation || {};
+    const { w } = bucket(totals, st.open.day, st.open.key, st.open.who);
+    const t = (w.tok[msg.model || 'unknown'] ||= ZERO());
+    t.in += u.input_tokens || 0;
+    t.out += u.output_tokens || 0;
+    t.cr += u.cache_read_input_tokens || 0;
+    if (cc.ephemeral_5m_input_tokens != null || cc.ephemeral_1h_input_tokens != null) {
+      t.cw5 += cc.ephemeral_5m_input_tokens || 0;
+      t.cw1 += cc.ephemeral_1h_input_tokens || 0;
+    } else {
+      t.cw5 += u.cache_creation_input_tokens || 0;
+    }
+  }
+}
+
+// Counts the pending call under key. The first call of a stretch takes the stretch's tokens; the
+// response that made the call is already over, so its usage is not counted again.
+function settle(st, totals, key) {
+  const p = st.pending;
+  st.pending = null;
+  const { k, w } = bucket(totals, p.day, key, p.who);
+  w.n += 1;
+  if (p.proj) k.proj[p.proj] = (k.proj[p.proj] || 0) + 1;
+  if (!totals.last[key] || totals.last[key].at < p.at) totals.last[key] = { at: p.at, who: p.who };
+  if (!st.open) st.open = { key, day: p.day, who: p.who, reqs: p.req ? [p.req] : [] };
+}
+
+// Most lines are tool output and replies. Only these can matter, so the rest skip JSON.parse.
+export function worthParsing(line, st) {
+  if (line.includes('"name":"Skill"') || line.includes('<command-name>')) return true;
+  if (st.pending) return true;
+  if (!st.open) return false;
+  return line.includes('"usage":') || (line.includes('"type":"user"') && !line.includes('"tool_use_id"'));
+}
+
+function listFiles(dir) {
+  const out = [];
+  const walk = (d) => {
+    let entries = [];
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile() && e.name.endsWith('.jsonl')) out.push(p);
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+/** Reads the new part of one file, from st.offset to its last complete line. */
+async function readFrom(file, st, totals) {
+  const size = fs.statSync(file).size;
+  if (size < st.offset) Object.assign(st, { offset: 0, open: null, pending: null }); // rewritten: start over
+  if (size === st.offset) return;
+  const stream = fs.createReadStream(file, { start: st.offset, end: size - 1 });
+  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  let pos = st.offset;
+  let held = null; // the last line may still be being written
+  for await (const line of rl) {
+    if (held !== null) processLine(held);
+    held = line;
+    pos += Buffer.byteLength(line) + 1;
+  }
+  // A last line that ends with a newline is complete
+  if (held !== null) {
+    const endsWithNewline = (() => {
+      const fd = fs.openSync(file, 'r');
+      try { const b = Buffer.alloc(1); fs.readSync(fd, b, 0, 1, size - 1); return b[0] === 10; } finally { fs.closeSync(fd); }
+    })();
+    if (endsWithNewline) processLine(held);
+    else pos -= Buffer.byteLength(held) + 1;
+  }
+  st.offset = Math.min(pos, size);
+
+  function processLine(line) {
+    if (!line || !worthParsing(line, st)) return;
+    let rec;
+    try { rec = JSON.parse(line); } catch { return; }
+    feed(st, rec, totals);
+  }
+}
+
+export class UsageIndex {
+  constructor({ claudeDir, dataDir }) {
+    this.root = path.join(claudeDir, 'projects');
+    this.filesFile = path.join(dataDir, 'usage', 'files.json');
+    this.totalsFile = path.join(dataDir, 'usage', 'totals.json');
+    this.files = readJson(this.filesFile, {});
+    this.totals = readJson(this.totalsFile, emptyTotals());
+    this.progress = { running: false, done: 0, total: 0, at: null };
+    this.run = null;
+  }
+
+  /** Reads what is new. Runs once at a time; a call while running returns the running one. */
+  update() {
+    if (this.run) return this.run;
+    this.run = (async () => {
+      const files = listFiles(this.root);
+      this.progress = { running: true, done: 0, total: files.length, at: this.progress.at };
+      let sinceSave = 0;
+      for (const file of files) {
+        let stat;
+        try { stat = fs.statSync(file); } catch { this.progress.done++; continue; }
+        const st = (this.files[file] ||= { offset: 0, open: null, pending: null });
+        if (stat.size !== st.offset) {
+          try { await readFrom(file, st, this.totals); } catch (e) { console.warn(`Could not read a session file: ${e.code || e.message}`); }
+          if (++sinceSave >= 200) { this.save(); sinceSave = 0; }
+        }
+        this.progress.done++;
+        if (this.progress.done % 50 === 0) await new Promise((r) => setImmediate(r));
+      }
+      // Forget files Claude Code has deleted; their totals stay
+      const seen = new Set(files);
+      for (const f of Object.keys(this.files)) if (!seen.has(f)) delete this.files[f];
+      this.save();
+      this.progress = { running: false, done: files.length, total: files.length, at: new Date().toISOString() };
+    })().finally(() => { this.run = null; });
+    return this.run;
+  }
+
+  save() {
+    writeJson(this.filesFile, this.files);
+    writeJson(this.totalsFile, this.totals);
+  }
+
+  /** Starts over: forgets offsets and totals. */
+  reset() {
+    this.files = {};
+    this.totals = emptyTotals();
+    this.save();
+  }
+}
+
+// ---------- from daily totals to numbers per item ----------
+
+const RANGE_DAYS = { '7d': 7, '30d': 30, '90d': 90 };
+const addTok = (a, b) => { for (const f of Object.keys(b)) a[f] = (a[f] || 0) + b[f]; return a; };
+const sumTok = (t) => (t.in || 0) + (t.out || 0) + (t.cw5 || 0) + (t.cw1 || 0) + (t.cr || 0);
+
+function shiftDay(day, n) {
+  const [y, m, d] = day.split('-').map(Number);
+  return dayOf(new Date(y, m - 1, d + n).getTime());
+}
+
+/** The days a range covers, oldest first, ending today; 'all' starts at the first day with data. */
+export function daysOf(range, totals, today = dayOf(Date.now())) {
+  const n = RANGE_DAYS[range];
+  const first = n ? shiftDay(today, -(n - 1)) : Object.keys(totals.days).sort()[0] || today;
+  const out = [];
+  for (let d = first; d <= today && out.length < 4000; d = shiftDay(d, 1)) out.push(d);
+  return out;
+}
+
+/**
+ * Which item a stored key belongs to. dir:<folder> is exact; skill:<name> and cmd:<name> go by the
+ * name the item is called with, preferring your own over a project's over a plugin's.
+ */
+export function keyMatcher(items) {
+  const byDir = new Map();
+  for (const it of items) {
+    if (it.kind !== 'skill' || !it.dir) continue;
+    byDir.set(it.dir, it);
+    try { byDir.set(fs.realpathSync(it.dir), it); } catch { /* gone */ }
+  }
+  const rank = { user: 0, project: 1, plugin: 2 };
+  const byName = (name, kinds) => items.filter((i) => kinds.includes(i.kind) && i.invoke === name)
+    .sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || rank[a.source] - rank[b.source])[0] || null;
+  const cache = new Map();
+  return (key) => {
+    if (cache.has(key)) return cache.get(key);
+    const i = key.indexOf(':');
+    const kind = key.slice(0, i);
+    const rest = key.slice(i + 1);
+    const it = kind === 'dir' ? byDir.get(rest) || byDir.get(path.resolve(rest)) || null
+      : kind === 'skill' ? byName(rest, ['skill', 'command'])
+      : kind === 'cmd' ? byName(rest, ['command', 'skill']) : null;
+    cache.set(key, it);
+    return it;
+  };
+}
+
+/**
+ * Numbers for the screen: per item and for the whole range.
+ * skillUsage is Claude Code's own all-time count (~/.claude.json), shown next to ours.
+ */
+export function summarize({ totals, items, range, prices, dollars, skillUsage = {}, today }) {
+  const days = daysOf(range, totals, today);
+  const step = range === 'all' && days.length > 120 ? 7 : 1; // weekly bars for long histories
+  const buckets = Math.ceil(days.length / step);
+  const match = keyMatcher(items);
+  const per = {};
+  const get = (id) => (per[id] ||= { n: 0, human: 0, auto: 0, tok: {}, models: {}, proj: {}, series: Array.from({ length: buckets }, () => ({ h: 0, a: 0 })) });
+
+  days.forEach((day, di) => {
+    for (const [key, k] of Object.entries(totals.days[day] || {})) {
+      const it = match(key);
+      if (!it) continue; // built-in commands (/clear, /model…) and things since removed
+      const p = get(it.id);
+      for (const who of ['human', 'auto']) {
+        const w = k[who];
+        if (!w) continue;
+        p.n += w.n;
+        p[who] += w.n;
+        p.series[Math.floor(di / step)][who === 'human' ? 'h' : 'a'] += w.n;
+        for (const [model, t] of Object.entries(w.tok)) {
+          addTok(p.tok, t);
+          addTok((p.models[model] ||= {}), t);
+        }
+      }
+      for (const [name, c] of Object.entries(k.proj || {})) p.proj[name] = (p.proj[name] || 0) + c;
+    }
+  });
+
+  // Last use is all-time, from every key that maps to the item
+  const last = {};
+  for (const [key, l] of Object.entries(totals.last || {})) {
+    const it = match(key);
+    if (it && (!last[it.id] || last[it.id].at < l.at)) last[it.id] = l;
+  }
+
+  // Claude Code's own count goes to the item that wins the name
+  const rank = { user: 0, project: 1, plugin: 2 };
+  const allTime = {};
+  for (const [name, v] of Object.entries(skillUsage || {})) {
+    const it = items.filter((i) => i.kind === 'skill' && (i.invoke === name || i.name === name)).sort((a, b) => rank[a.source] - rank[b.source])[0];
+    if (it && Number.isFinite(v?.usageCount)) allTime[it.id] = v.usageCount;
+  }
+
+  const out = {};
+  const sum = { calls: 0, human: 0, auto: 0, tok: 0, usd: 0, unpriced: false, unused: 0 };
+  for (const it of items) {
+    if (it.kind === 'hook' || it.kind === 'mcp' || it.kind === 'doc') continue;
+    const p = per[it.id];
+    const models = p ? Object.entries(p.models).map(([model, t]) => ({ model, ...t, total: sumTok(t), usd: dollars(prices, model, t) })).sort((a, b) => b.total - a.total) : [];
+    const priced = models.filter((m) => m.usd != null);
+    const row = {
+      n: p?.n || 0, human: p?.human || 0, auto: p?.auto || 0,
+      tok: p ? sumTok(p.tok) : 0,
+      usd: priced.length ? priced.reduce((s, m) => s + m.usd, 0) : null,
+      unpriced: models.length > priced.length,
+      models, series: p?.series || null,
+      proj: p ? Object.entries(p.proj).map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n).slice(0, 8) : [],
+      last: last[it.id] || null, allTime: allTime[it.id] ?? null,
+    };
+    out[it.id] = row;
+    if (it.enabled === false) continue;
+    sum.calls += row.n; sum.human += row.human; sum.auto += row.auto; sum.tok += row.tok;
+    if (row.usd != null) sum.usd += row.usd;
+    if (row.unpriced) sum.unpriced = true;
+    if (it.kind === 'skill' && row.n === 0) sum.unused++;
+  }
+  return { items: out, sum, range, first: days[0], last: days[days.length - 1], step };
+}

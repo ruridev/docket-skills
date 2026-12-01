@@ -251,6 +251,10 @@ a.icon-btn { color: var(--muted); }
   .side { flex: none; max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--border); }
 }
 
+/* price table */
+.price-tbl input { width: 84px; height: 28px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+.price-tbl td { padding: 4px 6px; }
+
 /* green: the same shapes as docket-gits */
 :root[data-theme="green"] body { font-family: "IBM Plex Sans KR", var(--font); }
 :root[data-theme="green"] :is(.hdr, .site-foot) { background: var(--bg); }
