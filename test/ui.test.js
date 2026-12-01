@@ -88,6 +88,12 @@ test('every view renders, and text from files is escaped', async () => {
   assert.ok(!html.includes('<img src=x') && !html.includes('<script>alert'));
   assert.match(els.get('detail').innerHTML, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
 
+  // In the list, a link in the Links tab opens in the side panel and leaves the detail as it is
+  const notes = t.inv.items.find((i) => i.name === 'release-notes');
+  t.ui.sel = notes.id; t.ui.tab = 'rel'; t.renderDetail();
+  assert.match(els.get('detail').innerHTML, /data-goto="[0-9a-f]{12}">create-pr/);
+  assert.ok(!/data-sel="[0-9a-f]{12}">create-pr/.test(els.get('detail').innerHTML));
+
   // Workflow candidates view (the fake home has no history: an empty list, no errors)
   t.ui.view = 'flows';
   await t.loadFlows();

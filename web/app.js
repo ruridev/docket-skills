@@ -461,6 +461,7 @@ async function loadUsage() {
 }
 
 // ---------- links ----------
+// A linked item opens in the side panel, so the item you were looking at stays
 function relHtml(it) {
   const outIds = inv.refs?.[it.id] || [];
   const inIds = Object.entries(inv.refs || {}).filter(([, ids]) => ids.includes(it.id)).map(([id]) => id);
@@ -468,7 +469,7 @@ function relHtml(it) {
     const t = byId(id);
     if (!t) return '';
     const src = t.source === 'user' ? tr('srcUser') : t.ownerLabel;
-    return `<div class="ref"><span class="k">${esc(tr(`k_${t.kind}`))}</span><button type="button" data-sel="${t.id}">${esc(t.invoke || t.name)}</button><span class="o">${esc(src)}</span></div>`;
+    return `<div class="ref"><span class="k">${esc(tr(`k_${t.kind}`))}</span><button type="button" data-goto="${t.id}">${esc(t.invoke || t.name)}</button><span class="o">${esc(src)}</span></div>`;
   };
   const list = (ids) => (ids.length ? `<div class="refs">${ids.map(row).join('')}</div>` : '<span class="muted small">\u2014</span>');
   return `<div class="cols">
