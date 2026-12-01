@@ -130,3 +130,45 @@ test('a progress line counts only on a line of its own, not when mentioned in a 
   feed(st, { ...base, type: 'assistant', requestId: 'b', message: { content: [{ type: 'text', text: 'Done.\n  [docket-verdict 2 PASS]  \n\n[docket-step 3]' }] } }, tot);
   assert.deepEqual(tot.marks.M.map((x) => x.m), ['verdict 2 PASS', 'step 3']);
 });
+
+test('a workflow written by hand: the calls after it with no prompt between, in any order, until you type', () => {
+  const hw = { name: 'ship', hand: true, steps: [{ type: 'skill', ref: 'pr' }, { type: 'skill', ref: 'qa' }, { type: 'agent', ref: 'rev' }] };
+  const its = [
+    { id: 'S', kind: 'skill', source: 'user', name: 'ship', invoke: 'ship', dir: '/s/ship' },
+    { id: 'P', kind: 'skill', source: 'user', name: 'pr', invoke: 'pr', dir: '/s/pr' },
+    { id: 'Q', kind: 'skill', source: 'user', name: 'qa', invoke: 'qa', dir: '/s/qa' },
+  ];
+  const c = (k, min, h = false) => ({ k, at: at(min), h });
+  const totals = {
+    seqs: {
+      // qa then pr (the text says pr first); then you type and call pr yourself: not part of the run
+      K: [c('dir:/s/ship', 60, true), c('dir:/s/qa', 59), c('dir:/s/pr', 58), c('dir:/s/pr', 30, true)],
+      // still going: only qa so far
+      L: [c('dir:/s/ship', 3, true), c('dir:/s/qa', 2)],
+    },
+    marks: {},
+    sess: { K: {}, L: {} },
+  };
+  const runs = buildRuns({ totals, items: its, workflows: new Map([['S', hw]]), now: NOW, mtimeOf: () => NOW });
+  const k = runs.find((r) => r.sid === 'K');
+  assert.equal(k.state, 'done', 'you typed after it: it ended');
+  assert.equal(k.result, null, 'no verdict for a workflow written by hand');
+  assert.equal(k.last, at(58), 'ends at its last call, not at the session\'s last line');
+  // steps in the order they are called in its runs; ones never called stay last
+  assert.deepEqual(k.steps.map((s) => `${s.path}:${s.ref}:${s.status}`), ['1:qa:done', '2:pr:done', '3:rev:todo']);
+  const l = runs.find((r) => r.sid === 'L');
+  assert.equal(l.state, 'running');
+  assert.deepEqual(l.steps.map((s) => `${s.ref}:${s.status}`), ['qa:current', 'pr:todo', 'rev:todo'], 'a step not called yet is not filled in');
+});
+
+test('a workflow written by hand that calls another one goes on through it', () => {
+  const outer = { name: 'outer', hand: true, steps: [{ type: 'skill', ref: 'inner' }, { type: 'skill', ref: 'pr' }] };
+  const inner = { name: 'inner', hand: true, steps: [{ type: 'skill', ref: 'qa' }, { type: 'skill', ref: 'pr' }] };
+  const its = ['outer', 'inner', 'qa', 'pr'].map((n) => ({ id: n, kind: 'skill', source: 'user', name: n, invoke: n, dir: `/s/${n}` }));
+  const c = (n, min, h = false) => ({ k: `dir:/s/${n}`, at: at(min), h });
+  const totals = { seqs: { N: [c('outer', 50, true), c('inner', 49), c('qa', 48), c('pr', 47)] }, marks: {}, sess: { N: {} } };
+  const runs = buildRuns({ totals, items: its, workflows: new Map([['outer', outer], ['inner', inner]]), now: NOW, mtimeOf: () => NOW - STALE_MS - 1 });
+  const o = runs.find((r) => r.workflowId === 'outer');
+  assert.deepEqual(o.steps.map((s) => `${s.ref}:${s.status}`), ['inner:done', 'pr:done']);
+  assert.deepEqual(runs.find((r) => r.workflowId === 'inner').steps.map((s) => `${s.ref}:${s.status}`), ['qa:done', 'pr:done']);
+});

@@ -101,6 +101,24 @@ test('workflows: preview shows the text and errors, save writes it, and it can b
   assert.equal((await s.call(`/api/workflows/${plain.id}`)).status, 404);
 });
 
+test('a skill you wrote that calls other skills is listed as a workflow written by hand, read-only', async () => {
+  fs.mkdirSync(path.join(home.claudeDir, 'skills', 'ship'), { recursive: true });
+  fs.writeFileSync(path.join(home.claudeDir, 'skills', 'ship', 'SKILL.md'), '---\nname: ship\ndescription: Ship it.\n---\nRun [release-notes](../release-notes/SKILL.md), then [create-pr](../create-pr/SKILL.md).\n');
+  const inv = await s.call('/api/inventory');
+  const it = inv.data.items.find((i) => i.name === 'ship');
+  assert.equal(it.handWorkflow, true);
+  assert.ok(!it.workflow);
+  const w = await s.call(`/api/workflows/${it.id}`);
+  assert.equal(w.status, 200);
+  assert.equal(w.data.hand, true);
+  assert.deepEqual(w.data.workflow.steps.map((x) => x.ref), ['release-notes', 'create-pr']);
+  assert.equal((await s.call(`/api/workflows/${it.id}/measure`)).data.hand, true);
+  // it can't be saved over
+  const p = await s.call('/api/workflows/preview', { method: 'POST', body: { workflow: { name: 'ship', description: 'd', steps: [{ type: 'skill', ref: 'create-pr' }] }, location: 'user' } });
+  assert.ok(p.data.errors.length);
+  fs.rmSync(path.join(home.claudeDir, 'skills', 'ship'), { recursive: true });
+});
+
 test('live and runs answer even with no history', async () => {
   const l = await s.call('/api/live');
   assert.equal(l.status, 200);

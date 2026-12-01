@@ -14,6 +14,8 @@ before(async () => {
   h = makeHome();
   // A skill whose text tries to inject markup
   writeTree(h.claudeDir, { 'skills/evil/SKILL.md': '---\nname: evil\ndescription: <img src=x onerror=alert(1)>\n---\n<script>alert(1)</script>\n' });
+  // A skill that calls two others: a workflow written by hand
+  writeTree(h.claudeDir, { 'skills/ship/SKILL.md': '---\nname: ship\ndescription: Ship it.\n---\nRun /release-notes, then [create-pr](../create-pr/SKILL.md).\n' });
   s = await startServer({ claudeDir: h.claudeDir, claudeJson: h.claudeJson });
   await s.call('/api/projects', { method: 'POST', body: { path: h.project } });
 });
@@ -51,7 +53,7 @@ test('every view renders, and text from files is escaped', async () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'web', 'i18n.js'), 'utf8'), ctx);
   const app = fs.readFileSync(path.join(ROOT, 'web', 'app.js'), 'utf8')
     // let the test call into the app
-    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, onPick, pickOne, loadMeasure, measureHtml, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
+    + '\nwindow.__t = { ui, render, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, openWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, onPick, pickOne, loadMeasure, measureHtml, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; } };';
   vm.runInContext(app, ctx);
   const t = ctx.window.__t;
   await t.loadInventory();
@@ -153,6 +155,18 @@ test('every view renders, and text from files is escaped', async () => {
   assert.equal(t.ui.wf.measure.chainable, true);
   assert.match(els.get('detail').innerHTML, /data-wftab="measure"/);
   assert.match(t.measureHtml(t.ui.wf.measure), /notes-flow/);
+  // Written by hand: listed in its own group, opened read-only with runs and measure only
+  t.renderSide();
+  assert.match(els.get('side').innerHTML, /Written by hand[\s\S]*data-wfopen="[0-9a-f]{12}"><span class="nm">ship/);
+  const ship = t.inv.items.find((i) => i.name === 'ship');
+  await t.openWorkflow(ship.id);
+  assert.equal(t.ui.wf.hand, true);
+  await t.loadMeasure();
+  const d = els.get('detail').innerHTML;
+  assert.match(d, /data-wftab="measure"/);
+  assert.ok(!/data-wftab="edit"/.test(d), 'no edit tab');
+  assert.match(d, /data-act="handToWorkflow"/);
+  assert.match(els.get('wfMeasure').innerHTML, /release-notes[\s\S]*mentioned only/);
   t.ui.view = 'list';
 
   // Running now: nothing in the fake home, and the view still draws

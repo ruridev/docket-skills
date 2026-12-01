@@ -68,3 +68,15 @@ test('before and after: windows of the period on both sides of when it was made,
   assert.equal(m.stats.runs, 3);
   assert.equal(m.stats.results.active, 1);
 });
+
+test('a workflow written by hand: runs, time, and how often each step was called; no verdicts or before and after', () => {
+  const hw = { name: 'ship', hand: true, steps: [{ type: 'skill', ref: 'review' }, { type: 'skill', ref: 'fix' }] };
+  const hrun = (daysAgo, fix) => ({ workflowId: 'H', sid: `h${daysAgo}`, start: iso(daysAgo), last: iso(daysAgo, 20), state: 'done', result: null,
+    steps: [{ path: '1', type: 'skill', ref: 'review', status: 'done' }, { path: '2', type: 'skill', ref: 'fix', status: fix }] });
+  const m = measure({ workflow: hw, workflowId: 'H', created: null, runs: [hrun(1, 'done'), hrun(2, 'todo'), hrun(3, 'done')], totals: { seqs: {} }, items, range: '30d', now: NOW });
+  assert.equal(m.hand, true);
+  assert.equal(m.stats.runs, 3);
+  assert.equal(m.stats.medianMs, 20 * 60_000);
+  assert.deepEqual(m.steps.map((s) => [s.ref, s.called]), [['review', 3], ['fix', 2]]);
+  assert.equal(m.compare, null);
+});

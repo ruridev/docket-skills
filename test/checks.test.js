@@ -87,3 +87,26 @@ test('skills whose descriptions say the same thing are flagged; different ones a
   const dd = diagnose(its).filter((x) => x.code === 'desc-similar');
   assert.deepEqual(dd.map((x) => [x.id, x.args.other]), [['a', 'tidy-photos'], ['b', 'sort-photos'], ['e', 'ja-review2'], ['f', 'ja-review']]);
 });
+
+test('a skill whose text calls two or more other skills is a workflow written by hand', async () => {
+  const { handWorkflows } = await import('../server/checks.js');
+  const h3 = makeHome();
+  const skills = path.join(h3.claudeDir, 'skills');
+  const put = (name, text) => { fs.mkdirSync(path.join(skills, name), { recursive: true }); fs.writeFileSync(path.join(skills, name, 'SKILL.md'), `---\nname: ${name}\ndescription: d\n---\n${text}`); };
+  put('ship', 'First use [tidy-up](../tidy-up/SKILL.md).\nThen hand it to the [reviewer](../../agents/reviewer.md) agent.\nLast, run /create-pr, then [create-pr](../create-pr/SKILL.md) again.\n');
+  put('router', '| kind | skill |\n|---|---|\n| a | [tidy-up](../tidy-up/SKILL.md) |\n| b | [create-pr](../create-pr/SKILL.md) |\n');
+  put('one-only', 'Use /create-pr.\n');
+  put('chatty', 'Like tidy-up and create-pr, but different: a name in a sentence is no call.\n');
+  put('made-here', 'Use /tidy:tidy-up, then /create-pr.\n<!-- docket-workflow v1 -->\n');
+  const r3 = scan({ claudeDir: h3.claudeDir, claudeJson: h3.claudeJson, projects: [] });
+  const by = (n) => r3.items.find((i) => i.kind === 'skill' && i.name === n);
+  const hand = handWorkflows(r3.items);
+  const ship = hand.get(by('ship').id);
+  assert.deepEqual(ship.steps.map((s) => `${s.kind}:${s.ref}`), ['skill:tidy:tidy-up', 'agent:reviewer', 'skill:create-pr'], 'in the order of the text, each once');
+  assert.equal(ship.pick, false);
+  assert.equal(hand.get(by('router').id).pick, true, 'all in a table: one of them is picked');
+  assert.ok(!hand.has(by('one-only').id), 'one other skill is a hand-off, not a workflow');
+  assert.ok(!hand.has(by('chatty').id));
+  assert.ok(!hand.has(by('made-here').id), 'one made with the editor is a workflow of the other kind');
+  assert.ok(!hand.has(by('create-pr').id));
+});

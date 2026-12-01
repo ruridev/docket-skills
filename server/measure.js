@@ -77,6 +77,15 @@ export function measure({ workflow, workflowId, created, runs, totals, items, ra
   const days = RANGE_DAYS[range];
   const from = days ? now - days * DAY : 0;
   const stats = runStats(mine, from, now + 1);
+  if (workflow.hand) {
+    // Written by hand: no verdicts and no date it was made; how often each step was called instead
+    const inRange = mine.filter((r) => Date.parse(r.start) >= from);
+    const order = inRange[0]?.steps || workflow.steps.map((s) => ({ type: s.type, ref: s.ref }));
+    const steps = order.map((s) => ({ type: s.type, ref: s.ref, called: inRange.filter((r) => r.steps.some((x) => x.ref === s.ref && x.type === s.type && x.status !== 'todo')).length }));
+    // Time from its start to its last call, for runs that called one of its steps
+    const durations = inRange.filter((r) => r.state === 'done' && r.steps.some((x) => x.status !== 'todo')).map((r) => Date.parse(r.last) - Date.parse(r.start));
+    return { hand: true, created: null, range, stats: { ...stats, medianMs: median(durations) }, steps, compare: null, chainable: false };
+  }
 
   const ids = flatSteps(workflow.steps)
     .filter((s) => s.type === 'skill' || s.type === 'agent')

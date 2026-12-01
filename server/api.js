@@ -5,7 +5,7 @@ import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR } from './paths.js';
 import { Projects, readJson } from './store.js';
 import { scan, bodyOf } from './scan.js';
 import { UsageIndex, summarize } from './usage.js';
-import { diagnose, relations } from './checks.js';
+import { diagnose, relations, handWorkflows } from './checks.js';
 import { findFlows, draftSkill } from './flows.js';
 import { daysOf } from './usage.js';
 import { buildRuns, flatSteps } from './runs.js';
@@ -69,8 +69,15 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
 
   const rescan = () => {
     const r = scan({ claudeDir, claudeJson, projects: projects.all() });
-    last = { ...r, diags: diagnose(r.items, r.plugins), refs: relations(r.items), at: new Date().toISOString() };
+    const hand = handWorkflows(r.items);
+    for (const it of r.items) if (hand.has(it.id)) it.handWorkflow = true;
+    last = { ...r, diags: diagnose(r.items, r.plugins), refs: relations(r.items), hand, at: new Date().toISOString() };
     return last;
+  };
+  // A workflow written by hand, in the shape runs.js and measure.js read: its steps as its text names them
+  const handOf = (it) => {
+    const h = it?.handWorkflow && (last || rescan()).hand.get(it.id);
+    return h ? { name: it.name, description: it.description || '', hand: true, pick: h.pick, steps: h.steps.map((x) => ({ type: x.kind, ref: x.ref })) } : null;
   };
   const find = (id) => (last || rescan()).items.find((i) => i.id === id) || rescan().items.find((i) => i.id === id);
 
@@ -112,10 +119,14 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
         if (key && !made.has(key)) made.set(key, { id: it.id, name: it.name });
       }
       const nameOf = (id) => { const t = items.find((i) => i.id === id); return t ? t.invoke || t.name : ''; };
-      const flows = findFlows({ totals: usage.totals, items, since }).map((f) => ({ ...f, draft: draftSkill(f, items), madeAs: made.get(f.steps.map(nameOf).join('>')) || null }));
+      // Chained inside a skill that is a workflow written by hand: that skill is the workflow
+      const handFirst = (f) => { const t = f.kind === 'inside' && items.find((i) => i.id === f.steps[0]); return t?.handWorkflow ? { id: t.id, name: t.name } : null; };
+      const flows = findFlows({ totals: usage.totals, items, since }).map((f) => ({ ...f, draft: draftSkill(f, items), madeAs: made.get(f.steps.map(nameOf).join('>')) || handFirst(f) || null }));
       return { status: 200, body: { flows, range, progress: usage.progress } };
     }
     // ---------- workflow skills ----------
+    // When a session's conversation last moved (its last user or assistant line), from the usage index
+    const mtimeOf = (file) => (file && Date.parse(usage.files[file]?.lastAt || '')) || 0;
     // What a step may call: the skills and agents that are on
     const refsOf = (items) => ({
       skill: new Set(items.filter((i) => i.kind === 'skill' && i.enabled !== false).map((i) => i.invoke)),
@@ -124,6 +135,13 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
     const wfCtx = () => ({ claudeDir, dataDir, projects: projects.all() });
     if (parts[0] === 'workflows' && parts[1] && parts.length === 2 && !['preview', 'save'].includes(parts[1]) && m === 'GET') {
       const it = find(parts[1]);
+      const hw = handOf(it);
+      if (hw) {
+        // Its steps in the order its runs call them (runs.js), or as the text names them
+        const [r] = buildRuns({ totals: usage.totals, items: last.items, workflows: new Map([[it.id, hw]]), mtimeOf, perWorkflow: 1 });
+        if (r) hw.steps = r.steps.map((x) => ({ type: x.type, ref: x.ref }));
+        return { status: 200, body: { workflow: hw, hand: true, location: it.source === 'user' ? 'user' : it.owner } };
+      }
       if (!it || !it.workflow) return { status: 404, body: { error: 'not_found' } };
       const w = parseWorkflow(bodyOf(it));
       if (!w) return { status: 404, body: { error: 'not_found' } };
@@ -148,11 +166,12 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
     }
 
     // ---------- what runs now (read every few seconds by the page) ----------
-    // When a session's conversation last moved (its last user or assistant line), from the usage index
-    const mtimeOf = (file) => (file && Date.parse(usage.files[file]?.lastAt || '')) || 0;
     const runsNow = (items) => {
       const workflows = new Map();
-      for (const it of items) if (it.workflow) { const w = parseWorkflow(bodyOf(it)); if (w) workflows.set(it.id, w); }
+      for (const it of items) {
+        if (it.workflow) { const w = parseWorkflow(bodyOf(it)); if (w) workflows.set(it.id, w); }
+        else if (it.handWorkflow) workflows.set(it.id, handOf(it));
+      }
       return buildRuns({ totals: usage.totals, items, workflows, mtimeOf });
     };
     if (parts[0] === 'runs' && parts.length === 1 && m === 'GET') {
@@ -163,11 +182,11 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       await freshen(3_000);
       const items = (last || rescan()).items;
       const it = items.find((i) => i.id === parts[1]);
-      const w = it?.workflow ? parseWorkflow(bodyOf(it)) : null;
+      const w = it?.workflow ? parseWorkflow(bodyOf(it)) : handOf(it);
       if (!w) return { status: 404, body: { error: 'not_found' } };
       // When it was first saved; one saved before that was recorded: when its file was made
       let created = Date.parse(w.created || '');
-      if (!Number.isFinite(created)) { try { created = fs.statSync(it.path).birthtimeMs || fs.statSync(it.path).ctimeMs; } catch { created = null; } }
+      if (!Number.isFinite(created) && !w.hand) { try { created = fs.statSync(it.path).birthtimeMs || fs.statSync(it.path).ctimeMs; } catch { created = null; } }
       const workflows = new Map([[it.id, w]]);
       const runs = buildRuns({ totals: usage.totals, items, workflows, mtimeOf, perWorkflow: Infinity });
       const range = ['7d', '30d', '90d', 'all'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '30d';

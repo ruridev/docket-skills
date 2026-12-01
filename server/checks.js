@@ -112,6 +112,41 @@ export function relations(items) {
   return out;
 }
 
+/**
+ * Skills you wrote whose text calls two or more other skills or agents by name: a Markdown link to
+ * their file (../review/SKILL.md, agents/reviewer.md) or a slash command (/review). A name in a
+ * sentence is not a call. Map(id -> { steps: [{ kind, ref }] in the order the text first calls them,
+ * pick }). pick: every one is first called in a table row, as a skill that picks one of them does.
+ * Ones made with the workflow editor are the other kind of workflow and are left out.
+ */
+export function handWorkflows(items) {
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const targets = items.filter((i) => (i.kind === 'skill' || i.kind === 'agent') && i.invoke && i.path).map((t) => {
+    const file = t.kind === 'skill' ? `${path.basename(path.dirname(t.path))}/SKILL\\.md` : esc(path.basename(t.path));
+    return { t, re: new RegExp(`\\]\\([^)\\s]*(?<![\\w.-])${file}\\)|(?<![\\w/:.-])/${esc(t.invoke)}(?![\\w:/-])`) };
+  });
+  const out = new Map();
+  for (const it of items) {
+    if (it.kind !== 'skill' || it.workflow) continue;
+    const body = bodyOf(it);
+    if (!body) continue;
+    const found = new Map(); // "kind:ref" -> { kind, ref, at, table }
+    for (const { t, re } of targets) {
+      if (t.id === it.id || t.invoke === it.invoke) continue;
+      const m = re.exec(body);
+      if (!m) continue;
+      const key = `${t.kind}:${t.invoke}`;
+      const lineStart = body.lastIndexOf('\n', m.index) + 1;
+      // Two copies of one skill (user and project) are one step
+      if (!found.has(key) || found.get(key).at > m.index) found.set(key, { kind: t.kind, ref: t.invoke, at: m.index, table: /^\s*\|/.test(body.slice(lineStart, m.index)) });
+    }
+    if (found.size < 2) continue;
+    const steps = [...found.values()].sort((a, b) => a.at - b.at);
+    out.set(it.id, { steps: steps.map(({ kind, ref }) => ({ kind, ref })), pick: steps.every((x) => x.table) });
+  }
+  return out;
+}
+
 // Words for comparing descriptions: Latin words, plus every two characters of Japanese, Chinese or
 // Korean text (they have no spaces to split on, or few).
 export function tokens(text) {

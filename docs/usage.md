@@ -122,6 +122,20 @@ Each call of a workflow is one run, so several sessions running the same workflo
 
 Only the progress lines are kept, with the folder name, branch and session file of each session that ran a workflow; nothing else Claude wrote. A workflow saved before progress lines existed needs to be saved again to write them.
 
+### Workflows written by hand
+
+A skill you wrote whose `SKILL.md` calls two or more other skills or agents is listed under **Written by hand** in **Workflows**. A call is a Markdown link to the other skill's file (`[review](../review/SKILL.md)`, `agents/reviewer.md`) or a slash command (`/review`); a name in a sentence is not one. Skills made with the editor are listed under **Made here**.
+
+These are not edited here, and they write no progress lines, so they have **Runs** and **Measure** only:
+
+- A run is a call of the skill and the skills and agents called after it with no prompt typed in between. It ends when you type a prompt that calls a skill, or after 15 minutes with nothing written. A skill it calls that is a workflow itself does not end it.
+- Steps are the skills and agents its text calls, in the order its runs called them; ones never called keep the order of the text and are marked **mentioned only** (a skill that only reads another one's `SKILL.md` shows up this way too).
+- **Measure** shows the number of runs, the median time from the start to the last call, and how many runs called each step. There are no verdicts and no before and after.
+- A skill whose calls are all in a table is marked as picking one of them.
+- **Make a workflow of this order** opens the editor with the steps its runs called, to save as a new skill; the skill you wrote stays as it is.
+
+A workflow candidate chained inside such a skill is marked **made**, with a button to open it.
+
 ## Checks
 
 | Check | Means |
