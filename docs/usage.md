@@ -63,6 +63,7 @@ To know who chained what, docket-skills also keeps the order of calls per sessio
 | link | The item is reached through a symlink inside `~/.claude`, the project or the plugin; the detail shows the folder it really is in. Two items with the same name that link to the same folder are one skill, shared, and not a clash. |
 | no header | A `SKILL.md` has no `---` header with a name and a description. |
 | name differs | The name in a skill's header differs from its folder name. |
+| similar description | Two skills (that are on) have nearly the same description. Claude Code picks a skill by its description, so it can be unclear which one it uses. Compared locally, by shared words (and pairs of characters in Japanese, Chinese and Korean text). |
 | unused | A skill had no calls in the chosen period. |
 
 ## Links

@@ -62,6 +62,11 @@ export function diagnose(items, plugins = []) {
       }
     }
   }
+  // Skills whose descriptions say nearly the same thing: Claude Code picks a skill by its description
+  for (const [a, b, score] of similarDescriptions(items)) {
+    out.push({ id: a.id, code: 'desc-similar', level: 'warn', args: { other: b.invoke || b.name, score: score.toFixed(2) } });
+    out.push({ id: b.id, code: 'desc-similar', level: 'warn', args: { other: a.invoke || a.name, score: score.toFixed(2) } });
+  }
   for (const p of plugins) {
     if (!p.exists) for (const it of items.filter((i) => i.owner === p.key)) out.push({ id: it.id, code: 'plugin-path-missing', level: 'err' });
   }
@@ -103,6 +108,46 @@ export function relations(items) {
       }
     }
     if (hits.size) out[it.id] = [...hits];
+  }
+  return out;
+}
+
+// Words for comparing descriptions: Latin words, plus every two characters of Japanese, Chinese or
+// Korean text (they have no spaces to split on, or few).
+export function tokens(text) {
+  const s = String(text || '').toLowerCase();
+  const out = s.match(/[a-z0-9][a-z0-9_-]+/g) || [];
+  for (const seg of s.replace(/[^\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+/g, ' ').split(' ')) {
+    for (let i = 0; i + 1 < seg.length; i++) out.push(seg.slice(i, i + 2));
+  }
+  return out;
+}
+
+/**
+ * Pairs of skills (that are on) whose descriptions are alike: [itemA, itemB, score 0..1], by cosine
+ * of tf-idf word weights. Two copies of one skill (same name) are the "same name" check's business.
+ */
+export function similarDescriptions(items, threshold = 0.8) {
+  const sk = items.filter((i) => i.kind === 'skill' && i.enabled !== false && i.description);
+  const docs = sk.map((i) => tokens(i.description));
+  const df = new Map();
+  for (const d of docs) for (const t of new Set(d)) df.set(t, (df.get(t) || 0) + 1);
+  const vecs = docs.map((d) => {
+    const v = new Map();
+    for (const t of d) v.set(t, (v.get(t) || 0) + 1);
+    for (const [t, c] of v) v.set(t, c * Math.log(1 + sk.length / df.get(t)));
+    const norm = Math.hypot(...v.values()) || 1;
+    for (const [t, c] of v) v.set(t, c / norm);
+    return v;
+  });
+  const out = [];
+  for (let i = 0; i < sk.length; i++) {
+    for (let j = i + 1; j < sk.length; j++) {
+      if (sk[i].invoke === sk[j].invoke) continue;
+      let score = 0;
+      for (const [t, c] of vecs[i]) if (vecs[j].has(t)) score += c * vecs[j].get(t);
+      if (score >= threshold) out.push([sk[i], sk[j], Math.min(1, score)]);
+    }
   }
   return out;
 }

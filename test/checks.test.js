@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { scan } from '../server/scan.js';
-import { diagnose, relations, importsOf } from '../server/checks.js';
+import { diagnose, relations, importsOf, similarDescriptions } from '../server/checks.js';
 import { makeHome } from './fixtures.js';
 
 const h = makeHome();
@@ -71,4 +71,19 @@ test('two different folders with the same name are a clash, and say whether the 
   assert.equal(pr.length, 2);
   assert.ok(pr.every((x) => x.args.content === 'differs'));
   assert.equal(item((i) => i.source === 'user' && i.name === 'create-pr').real, undefined, 'a plain folder has no link');
+});
+
+test('skills whose descriptions say the same thing are flagged; different ones and same-name copies are not', () => {
+  const its = [
+    { id: 'a', kind: 'skill', source: 'user', name: 'sort-photos', invoke: 'sort-photos', enabled: true, description: 'Sort the photos in a folder into albums by date and place.' },
+    { id: 'b', kind: 'skill', source: 'user', name: 'tidy-photos', invoke: 'tidy-photos', enabled: true, description: 'Sort the photos in a folder into albums by date and place.' },
+    { id: 'c', kind: 'skill', source: 'user', name: 'deploy', invoke: 'deploy', enabled: true, description: 'Deploy the app to staging with wrangler.' },
+    { id: 'd', kind: 'skill', source: 'project', name: 'deploy', invoke: 'deploy', enabled: true, description: 'Deploy the app to staging with wrangler.' },
+    { id: 'e', kind: 'skill', source: 'user', name: 'ja-review', invoke: 'ja-review', enabled: true, description: 'プルリクエストをレビューしてコメントを書く' },
+    { id: 'f', kind: 'skill', source: 'user', name: 'ja-review2', invoke: 'ja-review2', enabled: true, description: 'プルリクエストをレビューしてコメントを書く' },
+  ];
+  const pairs = similarDescriptions(its).map(([x, y]) => `${x.id}${y.id}`);
+  assert.deepEqual(pairs, ['ab', 'ef'], 'Japanese text is compared too');
+  const dd = diagnose(its).filter((x) => x.code === 'desc-similar');
+  assert.deepEqual(dd.map((x) => [x.id, x.args.other]), [['a', 'tidy-photos'], ['b', 'sort-photos'], ['e', 'ja-review2'], ['f', 'ja-review']]);
 });
