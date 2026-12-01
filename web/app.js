@@ -233,7 +233,7 @@ function renderSide() {
           return `<button class="row-btn${ui.sel === it.id ? ' on' : ''}${isOff(it) ? ' off' : ''}" type="button" data-sel="${it.id}"><span class="k">${esc(tr(`k_${it.kind}`))}</span><span class="nm" title="${esc(it.invoke || it.name)}">${esc(it.name)}</span>${badgeOf(it)}<span class="c">${st ? fmtN(st.n) : ''}</span></button>`;
         }).join('')}
         ${!searching && rows.length > TOP ? `<button class="more" type="button" data-more="${esc(g.key)}">${esc(ui.more[g.key] ? tr('showTop', { n: TOP }) : tr('showRest', { n: rows.length - TOP }))}</button>` : ''}
-        ${events.length ? `<div class="sub">${esc(tr('hookEvents'))}</div>${events.map(({ ev, n }) => `<button class="row-btn${ui.sel === `hook:${ev}` ? ' on' : ''}" type="button" data-sel="hook:${esc(ev)}"><span class="k">hook</span><span class="nm">${esc(ev)}</span><span class="c">${esc(tr('nHooks', { n }))}</span></button>`).join('')}` : ''}
+        ${events.length ? `<div class="hook-sec"><div class="sub">${esc(tr('hookEvents'))}</div>${events.map(({ ev, n }) => `<button class="row-btn${ui.sel === `hook:${ev}` ? ' on' : ''}" type="button" data-sel="hook:${esc(ev)}"><span class="k">hook</span><span class="nm">${esc(ev)}</span><span class="c">${esc(tr('nHooks', { n }))}</span></button>`).join('')}</div>` : ''}
       </div>` : ''}</section>`;
   }).join('');
   side.innerHTML = `<div class="side-tools">

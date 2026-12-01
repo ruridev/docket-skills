@@ -164,8 +164,12 @@ a.icon-btn { color: var(--muted); }
 .kind-chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .side-list { flex: 1 1 auto; overflow-y: auto; padding: 0 6px 16px; }
 /* Each group's header stays at the top while you scroll through its items; the next group's header pushes it out */
+.side-list { --grp-h: 32px; }
 .grp-wrap { padding-top: 4px; }
-.grp { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: 6px; background: var(--panel); color: var(--text); font-size: 12px; font-weight: 600; text-align: left; }
+/* The hook events label sticks just under its group's header, inside the hook rows */
+.hook-sec { display: flex; flex-direction: column; gap: 1px; }
+.hook-sec .sub { position: sticky; top: var(--grp-h); z-index: 1; background: var(--panel); }
+.grp { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; width: 100%; height: var(--grp-h); padding: 6px 8px; border: 0; border-radius: 6px; background: var(--panel); color: var(--text); font-size: 12px; font-weight: 600; text-align: left; }
 .grp:hover { background: var(--lane); }
 .grp .chev { flex: none; transition: transform .15s; color: var(--muted); }
 .grp[aria-expanded="true"] .chev { transform: rotate(90deg); }
