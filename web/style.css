@@ -273,6 +273,7 @@ a.icon-btn { color: var(--muted); }
 .wf-step.loop { border-style: dashed; }
 .wf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .wf-row .grow { flex: 1 1 200px; }
+.wf-row .wf-produces { flex-basis: 100%; margin-left: 36px; }
 .wf-no { flex: none; min-width: 28px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .wf-tools { margin-left: auto; display: inline-flex; }
 .wf-inner { margin-left: 28px; display: flex; flex-direction: column; gap: 8px; }

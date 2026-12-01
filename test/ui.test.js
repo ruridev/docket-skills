@@ -124,7 +124,7 @@ test('every view renders, and text from files is escaped', async () => {
   t.onWfInput({ dataset: { wfp: '2', f: 'until.run' }, value: 'npm test' });
   await t.runPreview();
   assert.deepEqual(t.ui.wf.preview.errors, []);
-  assert.match(t.ui.wf.preview.text, /until this check passes: run `npm test`/);
+  assert.match(t.ui.wf.preview.text, /until this check is PASS: run `npm test`/);
   t.openWfSave();
   assert.match(els.get('modal').innerHTML, /notes-flow/);
   await t.doSaveWorkflow();

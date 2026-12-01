@@ -11,7 +11,7 @@ const wf = {
   name: 'ship-it',
   description: 'Plan, review until tests pass, then open a PR.',
   steps: [
-    { type: 'skill', ref: 'plan', note: 'Start from the issue.' },
+    { type: 'skill', ref: 'plan', note: 'Start from the issue.', produces: 'a plan with acceptance criteria' },
     { type: 'loop', max: 3, until: { by: 'script', run: 'npm test' }, steps: [
       { type: 'agent', ref: 'reviewer' },
       { type: 'gate', check: { by: 'skill', ref: 'judge' } },
@@ -26,10 +26,15 @@ test('a workflow becomes plain step instructions, and reads back the same', () =
   assert.deepEqual(errors, []);
   const text = render(value);
   assert.match(text, /^---\nname: ship-it\ndescription: Plan, review until tests pass, then open a PR\.\n---/);
-  assert.match(text, /1\. Run the `plan` skill with the Skill tool\. Start from the issue\./);
-  assert.match(text, /2\. Repeat steps 2\.1 to 2\.2, at most 3 times, until this check passes: run `npm test` in a terminal; it passes when it exits with 0\./);
-  assert.match(text, / {3}2\.2\. Check: run the `judge` skill \(Skill tool\) .* PASS/);
-  assert.match(text, /After 3 rounds without passing, stop and ask the user/);
+  assert.match(text, /1\. Run the `plan` skill with the Skill tool\. Start from the issue\. It must produce: a plan with acceptance criteria\./);
+  assert.match(text, /2\. Repeat steps 2\.1 to 2\.2, at most 3 times, until this check is PASS: run `npm test` in a terminal: PASS if it exits with 0, FAIL if it exits with anything else, BLOCKED if it cannot be run\./);
+  assert.match(text, / {3}2\.2\. Check: run the `judge` skill \(Skill tool\) .*PASS, FAIL or BLOCKED\. Go on only on PASS\..*On BLOCKED, stop and tell the user what is missing\./);
+  assert.match(text, /On BLOCKED, stop at once .* another round would not help/);
+  assert.match(text, /After 3 rounds without PASS, stop and ask the user/);
+  // The rules every workflow carries: hand on outputs, three verdicts, check again after changes, report
+  assert.match(text, /a check that is missing what earlier steps had to produce is BLOCKED/);
+  assert.match(text, /If anything changes after it \(new commits, edited files\), run that check again/);
+  assert.match(text, /report what each step produced and every verdict/);
   // "-->" in a step can't end the comment early
   assert.equal(text.slice(text.indexOf('<!-- docket-workflow')).split('-->').length - 1, 1);
   const back = parse(text);
@@ -80,4 +85,12 @@ test('saving: a new file, an update with a snapshot, a conflict, and never over 
   fs.mkdirSync(path.join(ctx.claudeDir, 'skills', 'by-hand'));
   fs.writeFileSync(path.join(ctx.claudeDir, 'skills', 'by-hand', 'SKILL.md'), '---\nname: by-hand\n---\nmine\n');
   assert.equal(preview({ ...w, name: 'by-hand' }, 'user', ctx).error, 'not_workflow');
+});
+
+test('a workflow saved before steps had "produces" still opens and saves the same way', () => {
+  const old = { name: 'old-one', description: 'd', steps: [{ type: 'skill', ref: 'plan', note: '' }] };
+  const { value, errors } = normalize(old, refs);
+  assert.deepEqual(errors, []);
+  assert.equal(value.steps[0].produces, '');
+  assert.doesNotMatch(render(value), /It must produce/);
 });

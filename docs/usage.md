@@ -62,12 +62,22 @@ A workflow is a list of steps:
 
 | Step | What Claude is told to do |
 | --- | --- |
-| Run a skill | Run that skill with the Skill tool, with your extra instructions if any. |
-| Hand to an agent | Hand the task to that agent with the Agent tool. |
-| Check (gate) | Go on only if the check passes; otherwise stop and say what failed. |
-| Repeat | Repeat the steps inside, at most N times (1 to 10), until a check passes; then stop and ask you. Repeats can't be nested. |
+| Run a skill | Run that skill with the Skill tool, with your extra instructions if any, and hand on what you said it must produce. |
+| Hand to an agent | Hand the task to that agent with the Agent tool; the same. |
+| Check (gate) | Go on only on PASS. On FAIL, stop and say what failed; on BLOCKED, stop and say what is missing. |
+| Repeat | Repeat the steps inside, at most N times (1 to 10), until a check is PASS. FAIL starts the next round; BLOCKED stops at once, since another round would not help. After N rounds, stop and ask you. Repeats can't be nested. |
 
-A check is one of: a command that must exit with 0, a question you must approve, or a judge skill or agent whose answer must end with a line `PASS` (or `FAIL`). Judging is left to a skill or agent of its own, so the same judge can be reused and shows up in the list and the usage numbers.
+Every check ends in **PASS**, **FAIL** or **BLOCKED** (it could not be run, or something it needs is missing). A check is one of:
+
+- a command: PASS when it exits with 0, FAIL on any other exit code, BLOCKED when it cannot be run;
+- a question for you: PASS when you approve;
+- a judge skill or agent, whose answer ends with a line `PASS`, `FAIL` or `BLOCKED`. Judging is left to a skill or agent of its own, so the same judge can be reused and shows up in the list and the usage numbers.
+
+For a skill or agent step you can say what it must produce (for example "PR URL and commit SHA"). Every workflow also tells Claude to:
+
+- check that what earlier steps had to produce is there before a check; if it is missing, the check is BLOCKED;
+- run a check again when anything changed after it passed (new commits, edited files);
+- end with a report of what each step produced and every verdict, with what it was checked on (for example the commit SHA).
 
 Saving writes `SKILL.md` to `~/.claude/skills/<name>/` or to `.claude/skills/<name>/` in a project you added, after you see the diff. The file holds the steps as plain instructions, so it works in Claude Code without docket-skills, and the same steps as JSON in a comment at the end, so docket-skills can open it again. docket-skills edits only skills it made (with that comment); it never replaces a skill you wrote yourself. When it changes one, the old file is kept in `data/snapshots/` first, and if the file changed since the diff was shown, nothing is written.
 

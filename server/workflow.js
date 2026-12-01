@@ -3,12 +3,14 @@
 // in Claude Code without docket-skills.
 //
 // A workflow: { name, description, steps } where a step is one of
-//   { type: 'skill', ref, note }      run a skill with the Skill tool
-//   { type: 'agent', ref, note }      hand the task to an agent with the Agent tool
+//   { type: 'skill', ref, note, produces }   run a skill with the Skill tool
+//   { type: 'agent', ref, note, produces }   hand the task to an agent with the Agent tool
+//                                     (produces: what the step must hand on, e.g. "PR URL and commit SHA")
 //   { type: 'gate', check }           go on only if the check passes
 //   { type: 'loop', max, until: check, steps }   repeat the steps until the check passes, max times
 // and a check is { by: 'script', run } | { by: 'human', ask } | { by: 'skill' | 'agent', ref }.
-// A skill or agent used as a check must end its answer with a line PASS or FAIL.
+// Every check ends in PASS, FAIL or BLOCKED (it could not be run, or what it needs is missing).
+// A skill or agent used as a check must end its answer with one of those words on a line of its own.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -47,7 +49,7 @@ function stepOf(s, refs, where, errors, inLoop) {
   if (type === 'skill' || type === 'agent') {
     const ref = oneLine(s.ref, 120);
     if (!refs[type].has(ref)) errors.push(`${where}: unknown ${type} ${ref || '(none)'}`);
-    return { type, ref, note: oneLine(s.note, 300) };
+    return { type, ref, note: oneLine(s.note, 300), produces: oneLine(s.produces, 200) };
   }
   if (type === 'gate') return { type, check: checkOf(s.check, refs, where, errors) };
   if (type === 'loop' && !inLoop) {
@@ -83,20 +85,22 @@ export function normalize(input, refs) {
 const code = (s) => '`' + String(s).replace(/`/g, "'") + '`';
 
 function checkText(c) {
-  if (c.by === 'script') return `run ${code(c.run)} in a terminal; it passes when it exits with 0`;
-  if (c.by === 'human') return `ask the user: "${c.ask}" and wait for their answer; it passes only when they approve`;
-  return `run the ${code(c.ref)} ${c.by === 'skill' ? 'skill (Skill tool)' : 'agent (Agent tool)'} on the work so far; it passes when the last line of its answer is PASS, and fails on FAIL`;
+  if (c.by === 'script') return `run ${code(c.run)} in a terminal: PASS if it exits with 0, FAIL if it exits with anything else, BLOCKED if it cannot be run`;
+  if (c.by === 'human') return `ask the user: "${c.ask}" and wait for their answer: PASS if they approve, FAIL if they don't`;
+  return `run the ${code(c.ref)} ${c.by === 'skill' ? 'skill (Skill tool)' : 'agent (Agent tool)'} on the work so far: the last line of its answer is the verdict, PASS, FAIL or BLOCKED`;
 }
 
 function stepText(s, num) {
   const note = s.note ? ` ${s.note}` : '';
-  if (s.type === 'skill') return [`${num}. Run the ${code(s.ref)} skill with the Skill tool.${note}`];
-  if (s.type === 'agent') return [`${num}. Hand the task to the ${code(s.ref)} agent with the Agent tool.${note}`];
-  if (s.type === 'gate') return [`${num}. Check: ${checkText(s.check)}. Go on only if it passes; if it fails, stop and tell the user what failed.`];
+  const produces = s.produces ? ` It must produce: ${s.produces}.` : '';
+  if (s.type === 'skill') return [`${num}. Run the ${code(s.ref)} skill with the Skill tool.${note}${produces}`];
+  if (s.type === 'agent') return [`${num}. Hand the task to the ${code(s.ref)} agent with the Agent tool.${note}${produces}`];
+  if (s.type === 'gate') return [`${num}. Check: ${checkText(s.check)}. Go on only on PASS. On FAIL, stop and tell the user what failed. On BLOCKED, stop and tell the user what is missing.`];
   return [
-    `${num}. Repeat steps ${num}.1 to ${num}.${s.steps.length}, at most ${s.max} time${s.max > 1 ? 's' : ''}, until this check passes: ${checkText(s.until)}.`,
+    `${num}. Repeat steps ${num}.1 to ${num}.${s.steps.length}, at most ${s.max} time${s.max > 1 ? 's' : ''}, until this check is PASS: ${checkText(s.until)}.`,
     ...s.steps.flatMap((x, i) => stepText(x, `${num}.${i + 1}`).map((l) => `   ${l}`)),
-    `   After ${s.max} round${s.max > 1 ? 's' : ''} without passing, stop and ask the user how to go on.`,
+    `   On FAIL, start the next round. On BLOCKED, stop at once and tell the user what is missing: another round would not help.`,
+    `   After ${s.max} round${s.max > 1 ? 's' : ''} without PASS, stop and ask the user how to go on.`,
   ];
 }
 
@@ -112,8 +116,12 @@ export function render(w) {
     '',
     `# ${w.name}`,
     '',
-    'Follow these steps in order. Carry what each step produced into the next one.',
-    'Do not skip a step. If a step cannot be done, stop and tell the user why.',
+    'Follow these steps in order. Do not skip a step. If a step cannot be done, stop and tell the user why.',
+    '',
+    '- Hand on what each step produced to the next one. When a step says what it must produce, check it is there before going on; a check that is missing what earlier steps had to produce is BLOCKED.',
+    '- Every check ends in PASS, FAIL or BLOCKED. BLOCKED means it could not be run, or something it needs is missing.',
+    '- A PASS holds only for what was checked. If anything changes after it (new commits, edited files), run that check again before relying on it.',
+    '- At the end, report what each step produced and every verdict, with what it was checked on (for example the commit SHA).',
     '',
     '## Steps',
     '',

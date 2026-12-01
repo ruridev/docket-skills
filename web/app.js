@@ -455,10 +455,10 @@ function renderFlowDetail() {
 // ---------- workflow editor ----------
 const skillRefs = () => [...new Set(inv.items.filter((i) => i.kind === 'skill' && !isOff(i)).map((i) => i.invoke))].sort();
 const agentRefs = () => [...new Set(inv.items.filter((i) => i.kind === 'agent' && !isOff(i)).map((i) => i.invoke))].sort();
-const newStep = (type) => (type === 'agent' ? { type, ref: agentRefs()[0] || '', note: '' }
+const newStep = (type) => (type === 'agent' ? { type, ref: agentRefs()[0] || '', note: '', produces: '' }
   : type === 'gate' ? { type, check: { by: 'human', ask: '' } }
   : type === 'loop' ? { type, max: 3, until: { by: 'script', run: '' }, steps: [newStep('skill')] }
-  : { type: 'skill', ref: skillRefs()[0] || '', note: '' });
+  : { type: 'skill', ref: skillRefs()[0] || '', note: '', produces: '' });
 const newCheck = (by) => (by === 'script' ? { by, run: '' } : by === 'skill' ? { by, ref: skillRefs()[0] || '' } : by === 'agent' ? { by, ref: agentRefs()[0] || '' } : { by: 'human', ask: '' });
 const locationLabel = (loc) => (loc === 'user' ? '~/.claude/skills' : `${inv.items.find((i) => i.owner === loc)?.ownerLabel || loc.split(/[\\/]/).pop()} / .claude/skills`);
 
@@ -510,7 +510,8 @@ function stepHtml(st, path, inLoop) {
   if (st.type === 'skill' || st.type === 'agent') {
     const refs = st.type === 'skill' ? skillRefs() : agentRefs();
     body = `<select data-wfp="${path}" data-f="ref" aria-label="${esc(tr(`st_${st.type}`))}">${refs.map((r) => `<option${r === st.ref ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>
-      <input class="grow" data-wfp="${path}" data-f="note" value="${esc(st.note || '')}" placeholder="${esc(tr('notePh'))}" aria-label="${esc(tr('notePh'))}">`;
+      <input class="grow" data-wfp="${path}" data-f="note" value="${esc(st.note || '')}" placeholder="${esc(tr('notePh'))}" aria-label="${esc(tr('notePh'))}">
+      <input class="grow wf-produces" data-wfp="${path}" data-f="produces" value="${esc(st.produces || '')}" placeholder="${esc(tr('producesPh'))}" aria-label="${esc(tr('producesPh'))}">`;
   } else if (st.type === 'gate') {
     body = checkHtml(st.check, path, 'check');
   } else {
