@@ -226,7 +226,7 @@ function renderSide() {
     const alert = found.some((f) => f.d.level === 'err') ? 'err' : found.length ? 'warn' : '';
     const alertTip = alertText(found);
     if (searching && !rows.length && !events.length) return '';
-    return `<button class="grp" type="button" data-group="${esc(g.key)}" aria-expanded="${open}">${chev}<span class="grow">${esc(g.label)}</span><span class="n">${fmtN(total)}${events.length ? ` · hook ${fmtN(hooks.length)}` : ''}</span>${alert ? `<span class="badge ${alert}" data-tip="${esc(alertTip)}" aria-label="${esc(alertTip)}">!</span>` : ''}</button>
+    return `<section class="grp-wrap" aria-label="${esc(g.label)}"><button class="grp" type="button" data-group="${esc(g.key)}" aria-expanded="${open}">${chev}<span class="grow">${esc(g.label)}</span><span class="n">${fmtN(total)}${events.length ? ` · hook ${fmtN(hooks.length)}` : ''}</span>${alert ? `<span class="badge ${alert}" data-tip="${esc(alertTip)}" aria-label="${esc(alertTip)}">!</span>` : ''}</button>
       ${open ? `<div class="grp-body">
         ${shown.map((it) => {
           const st = statOf(it);
@@ -234,7 +234,7 @@ function renderSide() {
         }).join('')}
         ${!searching && rows.length > TOP ? `<button class="more" type="button" data-more="${esc(g.key)}">${esc(ui.more[g.key] ? tr('showTop', { n: TOP }) : tr('showRest', { n: rows.length - TOP }))}</button>` : ''}
         ${events.length ? `<div class="sub">${esc(tr('hookEvents'))}</div>${events.map(({ ev, n }) => `<button class="row-btn${ui.sel === `hook:${ev}` ? ' on' : ''}" type="button" data-sel="hook:${esc(ev)}"><span class="k">hook</span><span class="nm">${esc(ev)}</span><span class="c">${esc(tr('nHooks', { n }))}</span></button>`).join('')}` : ''}
-      </div>` : ''}`;
+      </div>` : ''}</section>`;
   }).join('');
   side.innerHTML = `<div class="side-tools">
       <input type="search" id="q" placeholder="${esc(tr('search'))}" aria-label="${esc(tr('search'))}" value="${esc(ui.q)}">
