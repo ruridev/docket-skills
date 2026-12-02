@@ -150,3 +150,14 @@ test('a hook whose script is missing is an error; one run directly that is not e
   const codes = r2.items.filter((i) => i.event === 'Stop').map((it) => d2.filter((x) => x.id === it.id).map((x) => x.code));
   assert.deepEqual(codes, [['hook-script-missing'], process.platform === 'win32' ? [] : ['hook-not-executable'], []]);
 });
+
+test('CLAUDE.md and AGENTS.md that say the same are flagged, unless one imports the other', () => {
+  const rules = '- Run the tests before every commit.\n- Write commit messages in English.\n- Never print tokens in logs.\n';
+  const h2 = makeHome();
+  writeTree(h2.project, { 'CLAUDE.md': `# Shop\n${rules}`, 'AGENTS.md': `# Agents\n${rules}- One more rule for agents only.\n` });
+  const r2 = scan({ claudeDir: h2.claudeDir, claudeJson: h2.claudeJson, projects: [{ path: h2.project }] });
+  const d2 = diagnose(r2.items, r2.plugins).filter((x) => x.code === 'doc-overlap');
+  assert.deepEqual(d2.map((x) => [x.args.other, x.args.pct]).sort(), [['AGENTS.md', 100], ['CLAUDE.md', 100]]);
+  // The fixture's CLAUDE.md imports AGENTS.md: fine
+  assert.ok(!d.some((x) => x.code === 'doc-overlap'));
+});

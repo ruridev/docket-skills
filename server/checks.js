@@ -125,8 +125,36 @@ export function diagnose(items, plugins = []) {
     out.push({ id: a.id, code: 'desc-similar', level: 'warn', args: { other: b.invoke || b.name, score: score.toFixed(2) } });
     out.push({ id: b.id, code: 'desc-similar', level: 'warn', args: { other: a.invoke || a.name, score: score.toFixed(2) } });
   }
+  for (const [a, b, share] of docOverlaps(items)) {
+    out.push({ id: a.id, code: 'doc-overlap', level: 'warn', args: { other: b.name, pct: Math.round(share * 100) } });
+    out.push({ id: b.id, code: 'doc-overlap', level: 'warn', args: { other: a.name, pct: Math.round(share * 100) } });
+  }
   for (const p of plugins) {
     if (!p.exists) for (const it of items.filter((i) => i.owner === p.key)) out.push({ id: it.id, code: 'plugin-path-missing', level: 'err' });
+  }
+  return out;
+}
+
+/**
+ * CLAUDE.md and AGENTS.md in the same folder that say much the same: [docA, docB, share 0..1], where
+ * share is how many of the shorter file's lines (8 characters or more, trimmed) are also in the other.
+ * One that @imports the other is the usual way to share them, and is left alone.
+ */
+export function docOverlaps(items, threshold = 0.5) {
+  const out = [];
+  const docs = items.filter((i) => i.kind === 'doc' && /^(CLAUDE|AGENTS)\.md$/.test(path.basename(i.path)));
+  for (const a of docs.filter((d) => path.basename(d.path) === 'CLAUDE.md')) {
+    const b = docs.find((d) => path.basename(d.path) === 'AGENTS.md' && path.dirname(d.path) === path.dirname(a.path));
+    if (!b) continue;
+    const ta = bodyOf(a), tb = bodyOf(b);
+    const imports = (t, from, to) => importsOf(t).some((i) => expand(i.path, from.path) === to.path);
+    if (imports(ta, a, b) || imports(tb, b, a)) continue;
+    const lines = (t) => new Set(t.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length >= 8));
+    const la = lines(ta), lb = lines(tb);
+    const [small, big] = la.size <= lb.size ? [la, lb] : [lb, la];
+    if (!small.size) continue;
+    const share = [...small].filter((l) => big.has(l)).length / small.size;
+    if (share >= threshold) out.push([a, b, share]);
   }
   return out;
 }

@@ -168,6 +168,7 @@ A workflow candidate chained inside such a skill is marked **made**, with a butt
 | no header | A `SKILL.md` has no `---` header with a name and a description. |
 | name differs | The name in a skill's header differs from its folder name. |
 | similar description | Two skills (that are on) have nearly the same description. Claude Code picks a skill by its description, so it can be unclear which one it uses. Compared locally, by shared words (and pairs of characters in Japanese, Chinese and Korean text). |
+| same content | `CLAUDE.md` and `AGENTS.md` in one folder share half or more of their lines (those of 8 characters or more). Claude Code reads only `CLAUDE.md`, so the usual way is to keep the shared part in `AGENTS.md` and load it from `CLAUDE.md` with `@AGENTS.md`; a pair where one imports the other is not flagged. |
 | unused | A skill had no calls in the chosen period. |
 | no script | A hook's command runs a file by its full path (also through `~`, `$HOME`, `${CLAUDE_PLUGIN_ROOT}` or `${CLAUDE_PROJECT_DIR}`), and the file doesn't exist. |
 | not executable | A hook's command is the path of a file that is not executable. Through `sh`, `node` and the like it need not be. |
