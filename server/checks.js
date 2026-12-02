@@ -82,6 +82,7 @@ export function diagnose(items, plugins = []) {
       if (it.fmName === null || !it.description) out.push({ id: it.id, code: 'skill-no-frontmatter', level: 'warn' });
       else if (it.fmName && it.fmName !== it.name) out.push({ id: it.id, code: 'skill-name-mismatch', level: 'warn', args: { fm: it.fmName, dir: it.name } });
     }
+    if (it.kind === 'agent' && it.tools === null && it.enabled !== false) out.push({ id: it.id, code: 'agent-all-tools', level: 'info' });
     if (it.kind === 'doc') {
       for (const imp of importsOf(bodyOf(it))) {
         if (!fs.existsSync(expand(imp.path, it.path))) out.push({ id: it.id, code: 'import-broken', level: 'err', args: imp });

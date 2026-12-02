@@ -15,6 +15,7 @@ export function makeHome() {
     'skills/create-pr/SKILL.md': '---\nname: create-pr\ndescription: "Open a pull request."\n---\nbody\n',
     'skills/no-front/SKILL.md': '# No frontmatter here\n',
     'agents/reviewer.md': '---\nname: reviewer\ndescription: Reviews diffs.\n---\n',
+    'agents/reader.md': '---\nname: reader\ndescription: Reads code.\nmodel: haiku\ntools:\n  - Read\n  - Bash(git log:*)\n---\n',
     'commands/git/sync.md': '---\ndescription: Sync the branch.\n---\n',
     'CLAUDE.md': '# Global\n\n@notes/missing.md\n',
     'settings.json': {

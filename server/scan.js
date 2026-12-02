@@ -214,6 +214,13 @@ function projectItems(project, claudeJson, label) {
   ];
 }
 
+/** A tools line as a list: "Read, Grep", [Read, Grep], or a YAML list (read as "- Read - Grep"). */
+export function toolList(v) {
+  const s = String(v).trim().replace(/^\[|\]$/g, '');
+  const parts = s.includes(',') ? s.split(',') : /^- /.test(s) ? s.slice(2).split(/\s+-\s+/) : s.split(/\s+/);
+  return parts.map((x) => x.trim().replace(/^(["'])(.*)\1$/, '$2')).filter(Boolean);
+}
+
 /** Short, unique labels for project folders: the folder name, plus its parent when two collide. */
 export function projectLabels(paths) {
   const names = paths.map((p) => path.basename(p));
@@ -233,6 +240,12 @@ export function scan({ claudeDir, claudeJson, projects }) {
     it.id = idOf(it.kind, it.path, it.key || it.name);
     if (!it.invoke && (it.kind === 'skill' || it.kind === 'command' || it.kind === 'agent')) it.invoke = it.name;
     // What the checks need from the frontmatter; the detail view reads the file itself
+    if (it.kind === 'agent') {
+      // No tools line: the agent gets every tool
+      it.model = it.fm?.model || '';
+      it.tools = it.fm?.tools ? toolList(it.fm.tools) : null;
+      it.disallowed = it.fm?.disallowedTools ? toolList(it.fm.disallowedTools) : [];
+    }
     if (it.kind === 'skill') {
       it.fmName = it.fm ? it.fm.name || '' : null;
       if ((bodyOf(it) || '').includes(WORKFLOW_MARK)) it.workflow = true; // made with the workflow editor

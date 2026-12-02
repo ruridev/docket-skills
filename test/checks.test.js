@@ -116,11 +116,20 @@ test('startup context: CLAUDE.md files with their @imports, and the lists of ski
   assert.equal(estTokens('\uac00\uac01\uac02'), 3);
   const any = startupContext({ items: r.items, claudeDir: h.claudeDir });
   assert.deepEqual(any.docs.map((x) => path.basename(x.path)), ['CLAUDE.md']);
-  assert.deepEqual([any.skills.n, any.agents.n, any.mcp.n], [6, 1, 2]); // the plugin that is off is left out
+  assert.deepEqual([any.skills.n, any.agents.n, any.mcp.n], [6, 2, 2]); // the plugin that is off is left out
   const shop = startupContext({ items: r.items, claudeDir: h.claudeDir, project: h.project });
   assert.equal(shop.docs.length, 2);
   // AGENTS.md loads only because the project's CLAUDE.md imports it
   assert.deepEqual(shop.docs[1].imports.map((x) => path.basename(x.path)), ['AGENTS.md']);
   assert.deepEqual([shop.skills.n, shop.mcp.n], [8, 3]);
   assert.ok(shop.total > any.total);
+});
+
+test('agents: model and tools from the header; one with no tools line gets every tool', () => {
+  const reader = item((i) => i.name === 'reader');
+  assert.deepEqual([reader.model, reader.tools], ['haiku', ['Read', 'Bash(git log:*)']]);
+  assert.deepEqual(codesOf(reader), []);
+  const reviewer = item((i) => i.name === 'reviewer');
+  assert.equal(reviewer.tools, null);
+  assert.deepEqual(codesOf(reviewer), ['agent-all-tools']);
 });

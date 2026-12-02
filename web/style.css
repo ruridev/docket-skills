@@ -214,6 +214,10 @@ a.icon-btn { color: var(--muted); }
 .tbl td { padding: 6px 8px; border-top: 1px solid var(--lane); text-align: right; }
 .tbl :is(th, td):first-child { text-align: left; padding-left: 0; }
 .tbl td:first-child { font-family: var(--mono); }
+.tbl.agents :is(th, td):nth-child(2), .tbl.agents :is(th, td):nth-child(3) { text-align: left; }
+.tbl.agents td:nth-child(3) { overflow-wrap: anywhere; }
+.link-btn { border: 0; background: none; padding: 0; color: var(--accent); text-align: left; }
+.link-btn:hover { text-decoration: underline; }
 .file { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .file-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--bg); font-size: 12px; color: var(--muted); }
 .file-head .mono { overflow-wrap: anywhere; }

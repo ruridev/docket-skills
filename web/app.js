@@ -271,7 +271,7 @@ function renderSide() {
           return `<button class="row-btn${ui.sel === it.id ? ' on' : ''}${isOff(it) ? ' off' : ''}${st && !st.n ? ' idle' : ''}" type="button" data-sel="${it.id}">${kindIcon(it.kind)}<span class="nm" title="${esc(it.invoke || it.name)}">${esc(it.name)}</span>${badgeOf(it)}${callBar(st, max)}</button>`;
         }).join('')}
         ${!searching && rows.length > TOP ? `<button class="more" type="button" data-more="${esc(g.key)}">${esc(ui.more[g.key] ? tr('showTop', { n: TOP }) : tr('showRest', { n: rows.length - TOP }))}</button>` : ''}
-        ${g.key !== 'plugin' ? `<div class="hook-sec"><div class="sub">${esc(tr('overview'))}</div>${overviewRows(g)}</div>` : ''}
+        ${overviewRows(g) ? `<div class="hook-sec"><div class="sub">${esc(tr('overview'))}</div>${overviewRows(g)}</div>` : ''}
         ${events.length ? `<div class="hook-sec"><div class="sub">${esc(tr('hookEvents'))}</div>${events.map(({ ev, n }) => `<button class="row-btn${ui.sel === `hook:${ev}` ? ' on' : ''}" type="button" data-sel="hook:${esc(ev)}">${kindIcon('hook')}<span class="nm">${esc(ev)}</span><span class="c">${esc(tr('nHooks', { n }))}</span></button>`).join('')}</div>` : ''}
       </div>` : ''}</section>`;
   }).join('');
@@ -300,9 +300,11 @@ function renderSide() {
 // Pages about a whole group, under its items: what loads at startup
 function overviewRows(g) {
   const row = (sel, icon, label) => `<button class="row-btn${ui.sel === sel ? ' on' : ''}" type="button" data-sel="${esc(sel)}">${icon}<span class="nm">${esc(label)}</span></button>`;
-  return row(`ctx:${g.key}`, kindIcon('doc', ''), tr('ctxTitle'));
+  const agents = g.items.filter((i) => i.kind === 'agent').length;
+  return (g.key === 'plugin' ? '' : row(`ctx:${g.key}`, kindIcon('doc', ''), tr('ctxTitle')))
+    + (agents ? row(`agents:${g.key}`, kindIcon('agent', ''), tr('agentsTitle', { n: fmtN(agents) })) : '');
 }
-const PAGE_SEL = /^(hook|ctx):/;
+const PAGE_SEL = /^(hook|ctx|agents):/;
 
 // ---------- detail ----------
 function renderDetail() {
@@ -313,6 +315,7 @@ function renderDetail() {
   if (!inv) { box.innerHTML = ''; return; }
   if (ui.sel.startsWith('hook:')) return renderHookEvent(box, ui.sel.slice(5));
   if (ui.sel.startsWith('ctx:')) return renderContext(box, ui.sel.slice(4));
+  if (ui.sel.startsWith('agents:')) return renderAgents(box, ui.sel.slice(7));
   const it = byId(ui.sel);
   if (!it) { box.innerHTML = mapHtml(); return; }
   box.innerHTML = itemHtml(it, 'main');
@@ -381,7 +384,7 @@ function fold(key, title, body) {
 function itemHtml(it, where) {
   const src = it.source === 'user' ? tr('srcUser') : it.source === 'plugin' ? tr('srcPlugin', { name: it.ownerLabel }) : tr('srcProject', { name: it.ownerLabel });
   const links = [it.real ? `→ ${it.real}` : '', it.alsoIn?.length ? tr('alsoIn', { names: it.alsoIn.join(', ') }) : ''].filter(Boolean).join('\n');
-  const head = `<div class="d-head">
+  let head = `<div class="d-head">
       <div class="d-title">
         <div class="line"><h1>${esc(it.invoke && it.invoke !== it.name ? it.invoke : it.name)}</h1><span class="tag">${esc(tr(`k_${it.kind}`))}</span><span class="tag">${esc(src)}</span>${isOff(it) ? `<span class="tag">${esc(tr('off'))}</span>` : ''}${it.source === 'plugin' && inv.plugins.find((p) => p.key === it.owner)?.blocklisted ? `<span class="tag">${esc(tr('blocklisted'))}</span>` : ''}${links ? `<span class="badge link" data-tip="${esc(links)}">${esc(tr('b_link'))}</span>` : ''}
           <button class="icon-btn" type="button" data-copy="${esc(it.path)}" data-tip="${esc(`${tr('copyPath')}\n${it.path}`)}" aria-label="${esc(tr('copyPath'))}">${COPY_ICON}</button></div>
@@ -391,6 +394,7 @@ function itemHtml(it, where) {
     </div>
     ${diagsOf(it).map((d) => `<div class="notice ${d.level}"><span class="dot ${d.level}"></span><span>${esc(diagText(d))}</span></div>`).join('')}`;
   if (it.kind === 'mcp') return head + mcpHtml(it);
+  if (it.kind === 'agent') head += agentMetaHtml(it);
   const usageKind = it.kind !== 'doc';
   return head
     + (usageKind ? usageHtml(it) : '')
@@ -501,6 +505,21 @@ function renderContext(box, key) {
   const m = c.measured;
   box.innerHTML = `${head}<div class="usage-row">${bigN(`~${fmtTok(c.total)}`, tr('ctxEst'), tr('ctxEstTip'))}${bigN(m ? fmtTok(m.median) : '\u2014', tr('ctxMeasured'), m ? tr('ctxMeasuredTip', { n: m.n }) : tr('ctxNoSessions'))}${bigN(fmtN(c.mcp.n), tr('ctxMcp'), tr('ctxMcpTip'))}</div>
     <section class="panel ctx"><h3>${esc(tr('ctxParts'))}</h3>${rows.map((r) => `<div class="hbar"><span class="nm mono" style="padding-left:${r.depth * 14}px" title="${esc(r.name)}">${r.depth ? '\u21b3 ' : ''}${esc(r.name)}</span><span class="track"><i style="width:${(r.tok / max) * 100}%"></i></span><span class="c">${fmtTok(r.tok)}</span></div>`).join('')}</section>`;
+}
+
+// ---------- agents: model and tools side by side ----------
+const toolsText = (it) => (it.tools === null ? tr('allTools') : it.tools.length ? it.tools.join(', ') : tr('noTools'));
+function agentMetaHtml(it) {
+  const kv = (k, v) => `<div class="kv"><span>${esc(k)}</span><code>${esc(v)}</code></div>`;
+  return `<div class="hook" style="grid-template-columns: minmax(0, 1fr)">${kv('model', it.model || 'inherit')}${kv('tools', toolsText(it))}${it.disallowed?.length ? kv('disallowedTools', it.disallowed.join(', ')) : ''}</div>`;
+}
+function renderAgents(box, key) {
+  const g = groupsOf().find((x) => x.key === key);
+  const agents = sortRows((g?.items || []).filter((i) => i.kind === 'agent'));
+  box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line"><h1>${esc(tr('agentsTitle', { n: fmtN(agents.length) }))}</h1><span class="tag">${esc(g ? g.label : key)}</span><span class="mark" data-tip="${esc(tr('agentsHelp'))}">${INFO_ICON}</span></div></div></div>
+    <div class="tbl-wrap"><table class="tbl agents"><thead><tr><th>${esc(tr('k_agent'))}</th><th>model</th><th>tools</th><th>${esc(tr('calls'))}</th></tr></thead><tbody>
+    ${agents.map((it) => `<tr><td><button class="link-btn" type="button" data-sel="${it.id}">${esc(it.invoke || it.name)}</button>${isOff(it) ? ` <span class="badge">${esc(tr('off'))}</span>` : ''}</td><td class="mono">${esc(it.model || 'inherit')}</td><td class="mono${it.tools === null ? ' muted' : ''}">${esc(toolsText(it))}${it.disallowed?.length ? `<div class="muted">\u2212 ${esc(it.disallowed.join(', '))}</div>` : ''}</td><td>${fmtN(statOf(it)?.n || 0)}</td></tr>`).join('')}
+    </tbody></table></div>`;
 }
 
 // ---------- usage ----------

@@ -48,6 +48,10 @@ docket-skills reads your session history in `~/.claude/projects/` and counts:
 
 The history is read once in full, then only what was added since, at most every 20 seconds while the page asks. Only daily totals are kept, in `data/usage/`: never prompts, skill arguments or replies.
 
+## Agent tools
+
+Under each group that has agents, **Overview › Agent tools** lists them side by side: the model each one uses (`inherit` when it has none), the tools it may use, the tools it may not (`disallowedTools`), and its calls in the chosen period. An agent's own page shows the same.
+
 ## Startup context
 
 Under each group (`~/.claude` and every project), **Overview › Startup context** shows what Claude Code reads before your first prompt, and about how many tokens it takes:
@@ -164,6 +168,7 @@ A workflow candidate chained inside such a skill is marked **made**, with a butt
 | name differs | The name in a skill's header differs from its folder name. |
 | similar description | Two skills (that are on) have nearly the same description. Claude Code picks a skill by its description, so it can be unclear which one it uses. Compared locally, by shared words (and pairs of characters in Japanese, Chinese and Korean text). |
 | unused | A skill had no calls in the chosen period. |
+| every tool | An agent has no `tools` line, so it can use every tool (editing, Bash, MCP…). Shown grey: it is often meant, but an agent that only reads is safer with its tools listed. |
 
 ## Links
 

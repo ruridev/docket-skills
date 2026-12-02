@@ -86,6 +86,11 @@ test('every view renders, and text from files is escaped', async () => {
   await new Promise((r) => setTimeout(r, 200));
   t.renderDetail();
   assert.match(els.get('detail').innerHTML, /Startup context[^]*CLAUDE\.md/);
+  // The agents of a group side by side
+  assert.match(els.get('side').innerHTML, /data-sel="agents:user"/);
+  t.ui.sel = 'agents:user';
+  t.renderDetail();
+  assert.match(els.get('detail').innerHTML, /haiku[^]*Read, Bash\(git log:\*\)[^]*every tool/);
   t.ui.sel = 'hook:SessionStart';
   t.renderDetail();
   assert.match(els.get('detail').innerHTML, /banner\.js/);
