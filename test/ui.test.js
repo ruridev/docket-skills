@@ -39,12 +39,13 @@ function fakeDom() {
 test('every view renders, and text from files is escaped', async () => {
   const { document, els } = fakeDom();
   const store = new Map();
+  const asked = []; // the API paths the page asked for
   const ctx = {
     document, console, URLSearchParams, setTimeout: () => 0, clearTimeout: () => {},
     navigator: { language: 'en' },
     localStorage: { getItem: (k) => (k === 'docket-token' ? s.token : store.get(k) ?? null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
     location: { reload() {} },
-    fetch: (p, opts = {}) => fetch(s.base + p, { ...opts, headers: { ...opts.headers, Cookie: s.cookie } }),
+    fetch: (p, opts = {}) => { asked.push(p); return fetch(s.base + p, { ...opts, headers: { ...opts.headers, Cookie: s.cookie } }); },
     window: {},
   };
   ctx.window = ctx;
@@ -190,7 +191,9 @@ test('every view renders, and text from files is escaped', async () => {
   assert.match(stuck, /<strong>33%<\/strong><span>PASS rate/);
   // Nothing open: the overview lists it with its step shapes
   t.ui.wf = null;
+  asked.length = 0;
   await t.loadWfInfo();
+  assert.deepEqual(asked, ['/api/workflows?range=30d'], 'one request for every workflow');
   t.renderWfEditor();
   assert.match(els.get('detail').innerHTML, /<button class="wrow" type="button" data-wfopen="[0-9a-f]{12}"><span class="nm">notes-flow/);
   assert.match(els.get('side').innerHTML, /class="sh loop"/);

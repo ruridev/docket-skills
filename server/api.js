@@ -186,19 +186,40 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       await freshen(3_000);
       return { status: 200, body: { runs: runsNow((last || rescan()).items), progress: usage.progress } };
     }
+    // A workflow as runs.js and measure.js read it: saved with the editor, or written by hand
+    const workflowOf = (it) => (it?.workflow ? parseWorkflow(bodyOf(it)) : handOf(it));
+    const rangeOf = () => (['7d', '30d', '90d', 'all'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '30d');
+    const measureOf = (it, w, runs, items, range) => {
+      // When it was first saved; one saved before that was recorded: when its file was made
+      let created = Date.parse(w.created || '');
+      if (!Number.isFinite(created) && !w.hand) { try { created = fs.statSync(it.path).birthtimeMs || fs.statSync(it.path).ctimeMs; } catch { created = null; } }
+      return measure({ workflow: w, workflowId: it.id, created, runs, totals: usage.totals, items, range });
+    };
     if (parts[0] === 'workflows' && parts[1] && parts[2] === 'measure' && m === 'GET') {
       await freshen(3_000);
       const items = (last || rescan()).items;
       const it = items.find((i) => i.id === parts[1]);
-      const w = it?.workflow ? parseWorkflow(bodyOf(it)) : handOf(it);
+      const w = workflowOf(it);
       if (!w) return { status: 404, body: { error: 'not_found' } };
-      // When it was first saved; one saved before that was recorded: when its file was made
-      let created = Date.parse(w.created || '');
-      if (!Number.isFinite(created) && !w.hand) { try { created = fs.statSync(it.path).birthtimeMs || fs.statSync(it.path).ctimeMs; } catch { created = null; } }
-      const workflows = new Map([[it.id, w]]);
-      const runs = buildRuns({ totals: usage.totals, items, workflows, mtimeOf, perWorkflow: Infinity });
-      const range = ['7d', '30d', '90d', 'all'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '30d';
-      return { status: 200, body: measure({ workflow: w, workflowId: it.id, created, runs, totals: usage.totals, items, range }) };
+      const runs = buildRuns({ totals: usage.totals, items, workflows: new Map([[it.id, w]]), mtimeOf, perWorkflow: Infinity });
+      return { status: 200, body: measureOf(it, w, runs, items, rangeOf()) };
+    }
+    // Every workflow with its steps and measure, from one pass over the history (the workflows view)
+    if (parts[0] === 'workflows' && parts.length === 1 && m === 'GET') {
+      await freshen(3_000);
+      const items = (last || rescan()).items;
+      const workflows = new Map();
+      for (const it of items) { if (it.workflow || it.handWorkflow) { const w = workflowOf(it); if (w) workflows.set(it.id, w); } }
+      const runs = buildRuns({ totals: usage.totals, items, workflows, mtimeOf, perWorkflow: Infinity, apart: true });
+      const range = rangeOf();
+      const out = [...workflows].map(([id, w]) => {
+        const it = items.find((i) => i.id === id);
+        const mine = runs.filter((r) => r.workflowId === id);
+        // Written by hand: its steps in the order its runs call them, as asking for it alone gives
+        const steps = w.hand && mine[0] ? mine[0].steps.map((x) => ({ type: x.type, ref: x.ref })) : w.steps;
+        return { id, hand: !!w.hand, steps, measure: measureOf(it, w, mine, items, range) };
+      });
+      return { status: 200, body: { workflows: out, progress: usage.progress } };
     }
     if (parts[0] === 'live' && parts.length === 1 && m === 'GET') {
       await freshen(3_000);

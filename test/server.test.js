@@ -113,6 +113,19 @@ test('a skill you wrote that calls other skills is listed as a workflow written 
   assert.equal(w.data.hand, true);
   assert.deepEqual(w.data.workflow.steps.map((x) => x.ref), ['release-notes', 'create-pr']);
   assert.equal((await s.call(`/api/workflows/${it.id}/measure`)).data.hand, true);
+  // The list: every workflow with the same steps and measure as asking for each one
+  const list = (await s.call('/api/workflows?range=30d')).data.workflows;
+  const made = inv.data.items.find((i) => i.name === 'notes-then-pr');
+  for (const one of [it, made]) {
+    const row = list.find((x) => x.id === one.id);
+    assert.ok(row, one.name);
+    assert.equal(row.hand, !!one.handWorkflow);
+    assert.deepEqual(row.steps, (await s.call(`/api/workflows/${one.id}`)).data.workflow.steps);
+    // the window for before and after ends now, a few milliseconds apart between two calls
+    const noNow = (m) => JSON.parse(JSON.stringify(m, (k, v) => (k === 'to' ? undefined : v)));
+    assert.deepEqual(noNow(row.measure), noNow((await s.call(`/api/workflows/${one.id}/measure?range=30d`)).data));
+  }
+  assert.ok(!list.some((x) => x.id === inv.data.items.find((i) => i.name === 'release-notes').id), 'a plain skill is not in it');
   // it can't be saved over
   const p = await s.call('/api/workflows/preview', { method: 'POST', body: { workflow: { name: 'ship', description: 'd', steps: [{ type: 'skill', ref: 'create-pr' }] }, location: 'user' } });
   assert.ok(p.data.errors.length);

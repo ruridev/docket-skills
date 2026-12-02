@@ -24,7 +24,8 @@ export function flatSteps(steps, prefix = '') {
  * any order, and ends when you type (or it is quiet for STALE_MS). Its steps are put in the order its
  * runs call them; ones never called come last.
  */
-export function buildRuns({ totals, items, workflows, now = Date.now(), mtimeOf = () => 0, perWorkflow = 10 }) {
+// apart: each workflow's runs as if it were the only one asked for (a run ends at its own next call only)
+export function buildRuns({ totals, items, workflows, now = Date.now(), mtimeOf = () => 0, perWorkflow = 10, apart = false }) {
   const match = keyMatcher(items);
   const runs = [];
   for (const [sid, calls] of Object.entries(totals.seqs || {})) {
@@ -37,7 +38,7 @@ export function buildRuns({ totals, items, workflows, now = Date.now(), mtimeOf 
       const wf = workflows.get(c.it.id);
       // A workflow written by hand goes on until you type (the next call after a prompt), through
       // skills it calls that are workflows themselves
-      const end = wf.hand ? all.find((x) => x.h && x.at > c.at)?.at : starts[i + 1]?.at;
+      const end = wf.hand ? all.find((x) => x.h && x.at > c.at)?.at : (apart ? starts.slice(i + 1).find((x) => x.it.id === c.it.id) : starts[i + 1])?.at;
       const inRun = (at) => at >= c.at && (!end || at < end);
       const mine = marks.filter((m) => inRun(m.at));
       // The skills and agents it called, which are always on record (progress lines are not)

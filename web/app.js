@@ -665,11 +665,9 @@ function renderWfSide() {
 // Steps and numbers of every workflow, for the overview and the shapes in the list.
 // ponytail: two requests per workflow; one list endpoint if there are ever many.
 async function loadWfInfo() {
-  const ids = inv ? wfLists().flatMap(([, list]) => list.map((i) => i.id)) : [];
-  await Promise.all(ids.map(async (id) => {
-    const [w, m] = await Promise.all([api(`/api/workflows/${encodeURIComponent(id)}`), api(`/api/workflows/${encodeURIComponent(id)}/measure?range=${ui.range}`)]);
-    if (w.ok) wfInfo.set(id, { steps: w.data.workflow.steps, measure: m.ok ? m.data : null });
-  }));
+  if (!inv) return;
+  const r = await api(`/api/workflows?range=${ui.range}`);
+  if (r.ok) for (const w of r.data.workflows) wfInfo.set(w.id, { steps: w.steps, measure: w.measure });
   if (ui.view !== 'workflows') return;
   renderWfSide();
   if (!ui.wf) renderWfEditor();
