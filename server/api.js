@@ -5,7 +5,7 @@ import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR } from './paths.js';
 import { Projects, readJson } from './store.js';
 import { scan, bodyOf } from './scan.js';
 import { UsageIndex, summarize } from './usage.js';
-import { diagnose, relations, handWorkflows } from './checks.js';
+import { diagnose, relations, handWorkflows, startupContext } from './checks.js';
 import { findFlows, draftSkill } from './flows.js';
 import { daysOf } from './usage.js';
 import { buildRuns, flatSteps } from './runs.js';
@@ -98,6 +98,20 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
     if (parts[0] === 'inventory' && m === 'GET') {
       const r = rescan();
       return { status: 200, body: { items: r.items, plugins: r.plugins, diags: r.diags, refs: r.refs, projects: projects.all(), scannedAt: r.at } };
+    }
+
+    // What loads before the first prompt: in any folder (owner=user) or in a registered project
+    if (parts[0] === 'context' && parts.length === 1 && m === 'GET') {
+      const owner = url.searchParams.get('owner') || 'user';
+      const project = owner === 'user' ? null : projects.all().find((p) => p.path === owner)?.path;
+      if (owner !== 'user' && !project) return { status: 404, body: { error: 'not_found' } };
+      freshen();
+      const c = startupContext({ items: (last || rescan()).items, claudeDir, project });
+      const firsts = Object.entries(usage.totals.first || {})
+        .filter(([cwd]) => !project || cwd === project || cwd.startsWith(project + path.sep))
+        .flatMap(([, l]) => l.map((x) => x.tok)).sort((a, b) => a - b);
+      const measured = firsts.length ? { median: firsts[Math.floor(firsts.length / 2)], n: firsts.length } : null;
+      return { status: 200, body: { ...c, measured, progress: usage.progress } };
     }
 
     // Only ids from the scan are accepted, never a path: the API can't be pointed at other files.

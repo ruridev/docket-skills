@@ -42,6 +42,12 @@ test('a Skill call is keyed by the folder from the meta line, and takes the toke
   assert.equal(t.last['dir:/home/a/.claude/skills/release-notes'].who, 'human');
 });
 
+test('the first request of a session is kept per folder: input, cache write and cache read', () => {
+  const t = run([typed('hi'), reply('x', 7, { isSidechain: true }), reply('r1', 10), reply('r2', 99)]);
+  assert.deepEqual(t.first['/tmp/work/shop'].map((x) => x.tok), [30]);
+  assert.ok(worthParsing(JSON.stringify(reply('r1', 10)), { open: null }));
+});
+
 test('a slash command counts once, even when it loads a skill; claude -p runs count as automated', () => {
   const e = { entrypoint: 'sdk-cli' };
   const t = run([
@@ -212,7 +218,7 @@ test('a skill that reads another skill\'s SKILL.md to follow it calls it: in the
   const m = keyMatcher([{ id: 'C', kind: 'skill', source: 'user', name: 'create-pr', invoke: 'create-pr', dir: '/home/a/.claude/skills/create-pr' }]);
   assert.equal(m('read:/elsewhere/skills/create-pr')?.id, 'C');
   assert.ok(worthParsing(JSON.stringify(recs[5]), { open: {} }));
-  assert.ok(!worthParsing(JSON.stringify(recs[5]), { open: null, called: false }));
+  assert.ok(!worthParsing(JSON.stringify(recs[5]), { open: null, called: false, first: true }));
 });
 
 test('a subagent\'s tokens go to the call that started it; calls inside it are counted without tokens', async () => {

@@ -207,6 +207,7 @@ a.icon-btn { color: var(--muted); }
 .hbar .track { flex: 1 1 auto; height: 8px; border-radius: 4px; background: var(--lane); overflow: hidden; }
 .hbar .track i { display: block; height: 100%; background: var(--accent); }
 .hbar .c { width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+.ctx .hbar .nm { width: min(360px, 50%); font-size: 12px; }
 .tbl-wrap { overflow-x: auto; }
 .tbl { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; width: 100%; min-width: 480px; }
 .tbl th { font-weight: 400; color: var(--muted); padding: 4px 8px; text-align: right; }

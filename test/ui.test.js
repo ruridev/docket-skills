@@ -78,6 +78,14 @@ test('every view renders, and text from files is escaped', async () => {
     t.ui.sel = it.id;
     t.renderDetail();
   }
+  // A group's startup context: asked for once, then drawn
+  t.renderSide();
+  assert.match(els.get('side').innerHTML, /data-sel="ctx:user"/);
+  t.ui.sel = 'ctx:user';
+  t.renderDetail();
+  await new Promise((r) => setTimeout(r, 200));
+  t.renderDetail();
+  assert.match(els.get('detail').innerHTML, /Startup context[^]*CLAUDE\.md/);
   t.ui.sel = 'hook:SessionStart';
   t.renderDetail();
   assert.match(els.get('detail').innerHTML, /banner\.js/);

@@ -48,6 +48,16 @@ docket-skills reads your session history in `~/.claude/projects/` and counts:
 
 The history is read once in full, then only what was added since, at most every 20 seconds while the page asks. Only daily totals are kept, in `data/usage/`: never prompts, skill arguments or replies.
 
+## Startup context
+
+Under each group (`~/.claude` and every project), **Overview › Startup context** shows what Claude Code reads before your first prompt, and about how many tokens it takes:
+
+- The `CLAUDE.md` files: yours in `~/.claude`, and for a project its `CLAUDE.md`, `CLAUDE.local.md` and `.claude/CLAUDE.md`, and those of every folder above it. Each comes with the files it `@imports` (5 levels deep at most, each file once), shown under it.
+- The list of skills and commands, and the list of agents: a name and a description each. Plugins count only when they are on.
+- How many MCP servers there are. Their tool definitions are only known once a server answers, so they have no number.
+
+The numbers are estimates from the text length (about 4 Latin characters, or 1 Chinese, Japanese or Korean character, per token) and can be 30% off. Next to them, **First request, measured** is the median of the input tokens of the first request in the last 20 sessions opened in that folder (or in any folder, for `~/.claude`), from your session history. It also holds Claude Code's own system prompt and tools, and your first prompt, so it is always larger.
+
 ## Running now
 
 **Running** (in the header) shows the sessions that are using a skill right now, refreshed every 3 seconds while it is open; the number on the tab is refreshed every 10 seconds. docket-skills never starts Claude: run skills in Claude Code as usual, and they show up here.

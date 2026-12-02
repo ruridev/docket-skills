@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { scan } from '../server/scan.js';
-import { diagnose, relations, importsOf, similarDescriptions } from '../server/checks.js';
+import { diagnose, relations, importsOf, similarDescriptions, startupContext, estTokens } from '../server/checks.js';
 import { makeHome } from './fixtures.js';
 
 const h = makeHome();
@@ -109,4 +109,18 @@ test('a skill whose text calls two or more other skills is a workflow written by
   assert.ok(!hand.has(by('chatty').id));
   assert.ok(!hand.has(by('made-here').id), 'one made with the editor is a workflow of the other kind');
   assert.ok(!hand.has(by('create-pr').id));
+});
+
+test('startup context: CLAUDE.md files with their @imports, and the lists of skills and agents that are on', () => {
+  assert.equal(estTokens('abcdefgh'), 2);
+  assert.equal(estTokens('\uac00\uac01\uac02'), 3);
+  const any = startupContext({ items: r.items, claudeDir: h.claudeDir });
+  assert.deepEqual(any.docs.map((x) => path.basename(x.path)), ['CLAUDE.md']);
+  assert.deepEqual([any.skills.n, any.agents.n, any.mcp.n], [6, 1, 2]); // the plugin that is off is left out
+  const shop = startupContext({ items: r.items, claudeDir: h.claudeDir, project: h.project });
+  assert.equal(shop.docs.length, 2);
+  // AGENTS.md loads only because the project's CLAUDE.md imports it
+  assert.deepEqual(shop.docs[1].imports.map((x) => path.basename(x.path)), ['AGENTS.md']);
+  assert.deepEqual([shop.skills.n, shop.mcp.n], [8, 3]);
+  assert.ok(shop.total > any.total);
 });

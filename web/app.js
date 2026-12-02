@@ -271,6 +271,7 @@ function renderSide() {
           return `<button class="row-btn${ui.sel === it.id ? ' on' : ''}${isOff(it) ? ' off' : ''}${st && !st.n ? ' idle' : ''}" type="button" data-sel="${it.id}">${kindIcon(it.kind)}<span class="nm" title="${esc(it.invoke || it.name)}">${esc(it.name)}</span>${badgeOf(it)}${callBar(st, max)}</button>`;
         }).join('')}
         ${!searching && rows.length > TOP ? `<button class="more" type="button" data-more="${esc(g.key)}">${esc(ui.more[g.key] ? tr('showTop', { n: TOP }) : tr('showRest', { n: rows.length - TOP }))}</button>` : ''}
+        ${g.key !== 'plugin' ? `<div class="hook-sec"><div class="sub">${esc(tr('overview'))}</div>${overviewRows(g)}</div>` : ''}
         ${events.length ? `<div class="hook-sec"><div class="sub">${esc(tr('hookEvents'))}</div>${events.map(({ ev, n }) => `<button class="row-btn${ui.sel === `hook:${ev}` ? ' on' : ''}" type="button" data-sel="hook:${esc(ev)}">${kindIcon('hook')}<span class="nm">${esc(ev)}</span><span class="c">${esc(tr('nHooks', { n }))}</span></button>`).join('')}</div>` : ''}
       </div>` : ''}</section>`;
   }).join('');
@@ -296,6 +297,13 @@ function renderSide() {
   if (list) list.scrollTop = scrolled;
 }
 
+// Pages about a whole group, under its items: what loads at startup
+function overviewRows(g) {
+  const row = (sel, icon, label) => `<button class="row-btn${ui.sel === sel ? ' on' : ''}" type="button" data-sel="${esc(sel)}">${icon}<span class="nm">${esc(label)}</span></button>`;
+  return row(`ctx:${g.key}`, kindIcon('doc', ''), tr('ctxTitle'));
+}
+const PAGE_SEL = /^(hook|ctx):/;
+
 // ---------- detail ----------
 function renderDetail() {
   if (ui.view === 'live') return renderLive();
@@ -304,6 +312,7 @@ function renderDetail() {
   const box = $('#detail');
   if (!inv) { box.innerHTML = ''; return; }
   if (ui.sel.startsWith('hook:')) return renderHookEvent(box, ui.sel.slice(5));
+  if (ui.sel.startsWith('ctx:')) return renderContext(box, ui.sel.slice(4));
   const it = byId(ui.sel);
   if (!it) { box.innerHTML = mapHtml(); return; }
   box.innerHTML = itemHtml(it, 'main');
@@ -468,6 +477,30 @@ function renderHookEvent(box, ev) {
       <div class="kv"><span>matcher</span><code>${esc(h.matcher || tr('any'))}</code></div>
       <div class="kv"><span>${esc(h.hookType)}</span><code>${esc(h.command || '—')}</code></div>
     </div>`).join('')}</div>`;
+}
+
+// ---------- startup context: what loads before the first prompt ----------
+const ctxData = new Map(); // group key -> the server's answer; null while asking
+async function loadContext(key) {
+  ctxData.set(key, null);
+  const r = await api(`/api/context?owner=${encodeURIComponent(key === 'user' ? 'user' : key.slice(2))}`);
+  ctxData.set(key, r.ok ? r.data : { error: r.data?.error || r.status });
+  if (ui.view === 'list' && ui.sel === `ctx:${key}`) renderDetail();
+}
+function renderContext(box, key) {
+  const g = groupsOf().find((x) => x.key === key);
+  const c = ctxData.get(key);
+  if (c === undefined) loadContext(key);
+  const head = `<div class="d-head"><div class="d-title"><div class="line"><h1>${esc(tr('ctxTitle'))}</h1><span class="tag">${esc(g ? g.label : key)}</span><span class="mark" data-tip="${esc(tr('ctxHelp'))}">${INFO_ICON}</span></div></div></div>`;
+  if (!c || c.error) { box.innerHTML = `${head}<div class="empty-d">${esc(c?.error ? tr('errGeneric', { message: c.error }) : tr('loading'))}</div>`; return; }
+  const rows = [];
+  const walk = (t, depth) => { rows.push({ name: t.path, tok: t.tok, depth }); t.imports.forEach((i) => walk(i, depth + 1)); };
+  c.docs.forEach((t) => walk(t, 0));
+  rows.push({ name: tr('ctxSkills', { n: fmtN(c.skills.n) }), tok: c.skills.tok, depth: 0 }, { name: tr('ctxAgents', { n: fmtN(c.agents.n) }), tok: c.agents.tok, depth: 0 });
+  const max = Math.max(1, ...rows.map((r) => r.tok));
+  const m = c.measured;
+  box.innerHTML = `${head}<div class="usage-row">${bigN(`~${fmtTok(c.total)}`, tr('ctxEst'), tr('ctxEstTip'))}${bigN(m ? fmtTok(m.median) : '\u2014', tr('ctxMeasured'), m ? tr('ctxMeasuredTip', { n: m.n }) : tr('ctxNoSessions'))}${bigN(fmtN(c.mcp.n), tr('ctxMcp'), tr('ctxMcpTip'))}</div>
+    <section class="panel ctx"><h3>${esc(tr('ctxParts'))}</h3>${rows.map((r) => `<div class="hbar"><span class="nm mono" style="padding-left:${r.depth * 14}px" title="${esc(r.name)}">${r.depth ? '\u21b3 ' : ''}${esc(r.name)}</span><span class="track"><i style="width:${(r.tok / max) * 100}%"></i></span><span class="c">${fmtTok(r.tok)}</span></div>`).join('')}</section>`;
 }
 
 // ---------- usage ----------
@@ -1257,7 +1290,8 @@ async function loadInventory() {
   if (!r.ok) return toast(tr('errGeneric', { message: r.data.error || r.status }));
   inv = r.data;
   bodies.clear();
-  if (ui.sel && !(byId(ui.sel) || ui.sel.startsWith('hook:'))) ui.sel = '';
+  ctxData.clear();
+  if (ui.sel && !(byId(ui.sel) || PAGE_SEL.test(ui.sel))) ui.sel = '';
   render();
 }
 

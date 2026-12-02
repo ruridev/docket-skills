@@ -23,6 +23,57 @@ export function importsOf(text) {
 
 const expand = (p, from) => (p.startsWith('~') ? path.join(os.homedir(), p.slice(1)) : path.resolve(path.dirname(from), p));
 
+// ponytail: about 4 Latin characters or 1 CJK character per token, no tokenizer; ±30% against a real one
+export function estTokens(text) {
+  const s = String(text || '');
+  const wide = (s.match(/[^\x00-\x7f]/g) || []).length;
+  return Math.ceil((s.length - wide) / 4 + wide);
+}
+
+const readAll = (p) => { try { return fs.statSync(p).isFile() ? fs.readFileSync(p, 'utf8').slice(0, 1 << 20) : null; } catch { return null; } };
+const shortPath = (p) => (p.startsWith(os.homedir() + path.sep) ? `~${p.slice(os.homedir().length)}` : p);
+
+// A CLAUDE.md and what it @imports, as Claude Code loads them: 5 levels deep at most, each file once
+function docTree(file, seen, depth = 0) {
+  if (seen.has(file)) return null;
+  const text = readAll(file);
+  if (text == null) return null;
+  seen.add(file);
+  const imports = depth < 5 ? importsOf(text).map((i) => docTree(expand(i.path, file), seen, depth + 1)).filter(Boolean) : [];
+  return { path: shortPath(file), tok: estTokens(text), imports };
+}
+const treeTok = (t) => t.tok + t.imports.reduce((a, i) => a + treeTok(i), 0);
+
+/**
+ * What Claude Code loads before the first prompt, estimated: the CLAUDE.md files (yours, then the
+ * project's folder and every folder above it) with their @imports, the list of skills and commands
+ * and the list of agents (name and description each), and how many MCP servers. project: a
+ * registered folder, or null for what loads in any folder.
+ */
+export function startupContext({ items, claudeDir, project = null }) {
+  const seen = new Set();
+  const docs = [];
+  const add = (p) => { const t = docTree(p, seen); if (t) docs.push(t); };
+  add(path.join(claudeDir, 'CLAUDE.md'));
+  if (project) {
+    const dirs = [];
+    for (let d = project; ; d = path.dirname(d)) { dirs.unshift(d); if (path.dirname(d) === d) break; }
+    for (const d of dirs) for (const f of ['CLAUDE.md', 'CLAUDE.local.md', path.join('.claude', 'CLAUDE.md')]) add(path.join(d, f));
+  }
+  const on = (kinds) => items.filter((i) => kinds.includes(i.kind) && i.enabled !== false && (i.source !== 'project' || i.owner === project));
+  const listTok = (xs) => estTokens(xs.map((i) => `- ${i.invoke || i.name}: ${i.description || ''}`).join('\n'));
+  const skills = on(['skill', 'command']);
+  const agents = on(['agent']);
+  const out = {
+    docs,
+    skills: { n: skills.length, tok: listTok(skills) },
+    agents: { n: agents.length, tok: listTok(agents) },
+    mcp: { n: on(['mcp']).length },
+  };
+  out.total = docs.reduce((a, t) => a + treeTok(t), 0) + out.skills.tok + out.agents.tok;
+  return out;
+}
+
 /** [{ id, code, level: 'err' | 'warn' | 'info', args }] */
 export function diagnose(items, plugins = []) {
   const out = [];

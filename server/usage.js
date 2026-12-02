@@ -39,8 +39,10 @@ const hasToolResult = (content) => Array.isArray(content) && content.some((b) =>
  *         too: kept here only, as read:<folder>, not counted as a use.
  *   marks: { sessionId: [{ at, m }] }: progress lines a workflow skill writes ("step 2.1", "verdict 2 PASS"…)
  *   sess:  { sessionId: { file, cwd, branch, who } }: where a session with calls ran (folder name only)
+ *   first: { cwd: [{ at, tok }] }: input tokens of the first request of the last 20 sessions in a
+ *          folder: what Claude Code loads before anything else, plus the first prompt
  */
-export const TOTALS_VERSION = 6;
+export const TOTALS_VERSION = 7;
 function emptyTotals() { return { v: TOTALS_VERSION, days: {}, last: {}, seqs: {}, marks: {}, sess: {} }; }
 // A progress line is a line of its own: a mention inside a sentence (explaining them, say) is not one
 const MARK_RE = /^[ \t]*\[docket-(step|round|verdict|done) ([^\]\n]{1,40})\][ \t]*$/gm;
@@ -63,6 +65,16 @@ export function feed(st, rec, totals) {
 
   // Records Claude Code keeps for itself (attachments, request copies…) say nothing about calls
   if (rec.type !== 'user' && rec.type !== 'assistant') return;
+
+  if (rec.type === 'assistant' && msg.usage && !st.first && !rec.isSidechain && rec.cwd && !String(st.file || '').includes(SUBAGENT)) {
+    st.first = true;
+    const u = msg.usage;
+    const list = ((totals.first ||= {})[rec.cwd] ||= []);
+    const cw = u.cache_creation_input_tokens ?? ((u.cache_creation?.ephemeral_5m_input_tokens || 0) + (u.cache_creation?.ephemeral_1h_input_tokens || 0));
+    list.push({ at: rec.timestamp, tok: (u.input_tokens || 0) + cw + (u.cache_read_input_tokens || 0) });
+    list.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    if (list.length > 20) list.splice(0, list.length - 20);
+  }
 
   // Progress lines of a workflow skill, from Claude's own replies only (the skill's text that asks
   // for them comes in as a user line)
@@ -208,6 +220,7 @@ function adopt(file, st, totals) {
 export function worthParsing(line, st) {
   if (line.includes('"name":"Skill"') || line.includes('"name":"Agent"') || line.includes('"name":"Task"') || line.includes('<command-name>') || line.includes('[docket-')) return true;
   if (st.pending) return true;
+  if (!st.first && line.includes('"usage":') && line.includes('"type":"assistant"')) return true;
   const typedLine = line.includes('"type":"user"') && !line.includes('"tool_use_id"');
   // After a call, a typed prompt matters for the order of calls (did you chain the next one?)
   if (!st.open) return !!st.called && typedLine;
