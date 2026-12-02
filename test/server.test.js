@@ -201,3 +201,10 @@ test('a workflow candidate that is already a workflow says so', async () => {
   assert.ok(c, JSON.stringify(f));
   assert.equal(c.madeAs.name, 'notes-then-pr');
 });
+
+test('only the page on port 4600 and this app itself may show it in a frame', async () => {
+  const res = await fetch(`${s.base}/`);
+  const fa = /frame-ancestors([^;]*)/.exec(res.headers.get('content-security-policy'))[1].trim();
+  assert.equal(fa, "'self' http://localhost:4600 http://127.0.0.1:4600");
+  assert.equal(res.headers.get('x-frame-options'), null);
+});
