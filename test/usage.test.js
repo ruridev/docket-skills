@@ -73,7 +73,7 @@ test('a slash command counts once, even when it loads a skill; claude -p runs co
   assert.equal(day(t)[keys[0]].human.n, 0);
 });
 
-test('a command that loads no skill is keyed by its name; a second call in one stretch is counted without tokens', () => {
+test('a command that loads no skill is keyed by its name; a skill it calls takes the tokens from then on', () => {
   const t = run([
     typed('<command-name>/git:sync</command-name>'),
     reply('r1', 3),
@@ -83,9 +83,9 @@ test('a command that loads no skill is keyed by its name; a second call in one s
   ]);
   const d = day(t);
   assert.equal(d['cmd:git:sync'].human.n, 1);
-  assert.equal(d['cmd:git:sync'].human.tok['m-1'].in, 7);
+  assert.equal(d['cmd:git:sync'].human.tok['m-1'].in, 3);
   assert.equal(d['skill:helper'].human.n, 1);
-  assert.deepEqual(d['skill:helper'].human.tok, {});
+  assert.equal(d['skill:helper'].human.tok['m-1'].in, 4);
 });
 
 test('lines between a Skill call and its meta line (attachments, other tools of the same response) are skipped', () => {
@@ -233,7 +233,7 @@ test('a skill that reads another skill\'s SKILL.md to follow it calls it: in the
   assert.ok(!worthParsing(JSON.stringify(recs[5]), { open: null, called: false, first: true }));
 });
 
-test('a subagent\'s tokens go to the call that started it; calls inside it are counted without tokens', async () => {
+test('a subagent\'s tokens go to the call that started it, or to a skill called inside it', async () => {
   const claudeDir = tmpDir('claude');
   const dataDir = tmpDir('data');
   const dir = path.join(claudeDir, 'projects', '-tmp-work-shop');
@@ -261,12 +261,40 @@ test('a subagent\'s tokens go to the call that started it; calls inside it are c
   const ix = new UsageIndex({ claudeDir, dataDir });
   await ix.update();
   const d = day(ix.totals);
-  assert.equal(d['dir:/k/review'].human.tok['m-1'].in, 1 + 1 + 1 + 100 + 50 + 10); // r1, the untyped Agent call's own response, r4, then the subagents
+  assert.equal(d['dir:/k/review'].human.tok['m-1'].in, 1 + 1 + 1 + 100 + 10); // r1, the untyped Agent call's own response, r4, then the subagents
   assert.equal(d['dir:/k/lint'].human.n, 1);
-  assert.deepEqual(d['dir:/k/lint'].human.tok, {});
+  assert.equal(d['dir:/k/lint'].human.tok['m-1'].in, 50); // called inside agent-a: what came after it
+  assert.equal(Object.keys(ix.totals.spawn).length, 0);
   assert.equal(d['agent:general-purpose'].human.n, 1);
   assert.equal(d['agent:Explore'].human.tok['m-1'].in, 1 + 7);
   assert.ok(!Object.values(d).some((k) => k.human.tok['m-1']?.in >= 1000));
   // A call inside a subagent is not one you typed: it does not start a run
   assert.deepEqual(ix.totals.seqs.s1.map((c) => [c.k, c.h]), [['dir:/k/review', true], ['agent:general-purpose', false], ['dir:/k/lint', false]]);
+});
+
+test('a skill called inside another takes the tokens from then on, up to the next prompt', () => {
+  const t = run([
+    typed('ship it'),
+    skillCall('ship', 'r0'), toolResult(), baseDir('/k/ship'),
+    reply('r1', 2),
+    skillCall('review', 'r2'), toolResult(), baseDir('/k/review'),
+    reply('r3', 30),
+    typed('thanks'),
+    reply('r4', 100),
+  ]);
+  const d = day(t);
+  assert.equal(d['dir:/k/ship'].human.tok['m-1'].in, 2);
+  assert.equal(d['dir:/k/review'].human.tok['m-1'].in, 30);
+  assert.equal(d['dir:/k/review'].human.n, 1);
+});
+
+test('a task handed to an agent whose file never shows up is forgotten after two days', async () => {
+  const claudeDir = tmpDir('claude');
+  const dataDir = tmpDir('data');
+  fs.mkdirSync(path.join(claudeDir, 'projects'), { recursive: true });
+  const ix = new UsageIndex({ claudeDir, dataDir });
+  const today = new Date().toISOString().slice(0, 10);
+  ix.totals.spawn = { old: { key: 'dir:/k/a', day: '2026-01-01' }, now: { key: 'dir:/k/a', day: today } };
+  await ix.update();
+  assert.deepEqual(Object.keys(ix.totals.spawn), ['now']);
 });

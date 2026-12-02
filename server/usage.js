@@ -3,9 +3,9 @@
 // Keeps daily totals only: prompts, arguments and results are never stored.
 //
 // A call is a Skill tool call, a slash command, or a task handed to an agent (the Agent tool). Its tokens are the usage of every response after
-// it, up to the next prompt you type in that session. A second call in the same stretch is counted
-// but its tokens stay with the first one. A subagent's tokens (kept in a file of its own) go to the
-// call that held the stretch when it was started, found through the subagent's .meta.json.
+// it, up to the next prompt you type in that session. A skill called in the same stretch takes the
+// tokens from then on; an agent called in it does not. A subagent's tokens (kept in a file of its own)
+// go to the call that held the stretch when it was started, found through the subagent's .meta.json.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -46,7 +46,7 @@ const hasToolResult = (content) => Array.isArray(content) && content.some((b) =>
  *   mcp:   { day: { key: { server: n } } }: MCP tool calls, under the call that held the stretch (or
  *          the agent, inside a subagent); "-" when no call held it
  */
-export const TOTALS_VERSION = 9;
+export const TOTALS_VERSION = 10;
 function emptyTotals() { return { v: TOTALS_VERSION, days: {}, last: {}, seqs: {}, marks: {}, sess: {} }; }
 // A progress line is a line of its own: a mention inside a sentence (explaining them, say) is not one
 const MARK_RE = /^[ \t]*\[docket-(step|round|verdict|done) ([^\]\n]{1,40})\][ \t]*$/gm;
@@ -216,8 +216,10 @@ function noteSession(totals, rec, st) {
   (totals.sess ||= {})[rec.sessionId] = { file: st.file || '', cwd: rec.cwd ? path.basename(rec.cwd) : '', branch: rec.gitBranch || '', who: whoOf(rec.entrypoint) };
 }
 
-// Counts the pending call under key. The first call of a stretch takes the stretch's tokens; the
-// response that made the call is already over, so its usage is not counted again.
+// Counts the pending call under key. It takes the stretch's tokens from here on, unless it is an
+// agent (its subagent's tokens come through spawn instead); the response that made the call is
+// already over, so its usage is not counted again.
+// ponytail: a skill has no end on record, so tokens after it hands back to its caller stay with it
 function settle(st, totals, key) {
   const p = st.pending;
   st.pending = null;
@@ -227,11 +229,10 @@ function settle(st, totals, key) {
   if (!totals.last[key] || totals.last[key].at < p.at) totals.last[key] = { at: p.at, who: p.who };
   if (p.sid) ((totals.seqs ||= {})[p.sid] ||= []).push({ k: key, at: p.at, h: p.h });
   // sid and at: which session is inside a call right now, since when (for the live view)
-  if (!st.open) { st.open = { key, day: p.day, who: p.who, reqs: p.req ? [p.req] : [], sid: p.sid, at: p.at }; st.reads = []; }
+  if (!st.open || !key.startsWith('agent:')) { st.open = { key, day: p.day, who: p.who, reqs: p.req ? [p.req] : [], sid: p.sid, at: p.at }; st.reads = []; }
   noteSpawns(totals, p.spawns || [], st.open);
 }
 
-// ponytail: an entry whose subagent file never shows up stays; prune by day if this grows
 function noteSpawns(totals, spawns, open) {
   for (const s of spawns) (totals.spawn ||= {})[s.id] = { key: open.key, day: open.day, who: open.who, sid: open.sid, at: open.at, agent: s.agent };
 }
@@ -354,6 +355,9 @@ export class UsageIndex {
       // Forget files Claude Code has deleted; their totals stay
       const seen = new Set(files);
       for (const f of Object.keys(this.files)) if (!seen.has(f)) delete this.files[f];
+      // A task whose subagent file has not shown up in two days never will (or was deleted)
+      const cutoff = dayOf(Date.now() - 2 * 86_400_000);
+      for (const [id, s] of Object.entries(this.totals.spawn || {})) if (s.day < cutoff) delete this.totals.spawn[id];
       this.save();
       this.progress = { running: false, done: files.length, total: files.length, at: new Date().toISOString() };
     })().finally(() => { this.run = null; });
