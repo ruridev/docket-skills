@@ -208,7 +208,7 @@ export function relations(items) {
 export function handWorkflows(items) {
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const targets = items.filter((i) => (i.kind === 'skill' || i.kind === 'agent') && i.invoke && i.path).map((t) => {
-    const file = t.kind === 'skill' ? `${path.basename(path.dirname(t.path))}/SKILL\\.md` : esc(path.basename(t.path));
+    const file = t.kind === 'skill' ? `${esc(path.basename(path.dirname(t.path)))}/SKILL\\.md` : esc(path.basename(t.path));
     return { t, re: new RegExp(`\\]\\([^)\\s]*(?<![\\w.-])${file}\\)|(?<![\\w/:.-])/${esc(t.invoke)}(?![\\w:/-])`) };
   });
   const out = new Map();

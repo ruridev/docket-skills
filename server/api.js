@@ -35,7 +35,7 @@ export function setupOf(dir) {
 }
 
 /**
- * Folders Claude Code was opened in (~/.claude.json "projects") that hold Claude Code files (skills, agents, CLAUDE.md and so on). A git
+ * Folders Claude Code was opened in (~/.claude.json "projects") that hold Claude Code files. A git
  * worktree (.git is a file) is left out: it has the same files as the repository it came from.
  */
 export function projectCandidates({ claudeDir, claudeJson, registered }) {

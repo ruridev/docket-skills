@@ -121,3 +121,31 @@ test('an earlier version can be put back, where it was, keeping the current one 
   assert.equal(snapshotRestore(list[0].snap, { ...ctx, projects: [] }).error, 'location');
   assert.equal(snapshotRestore('../../etc/passwd', ctx).error, 'not_found');
 });
+
+test('steps read back from a SKILL.md are checked like the editor\'s: unknown types and odd values are dropped', () => {
+  const text = `---\nname: odd\ndescription: d\n---\n${'<!-- docket-workflow v1'} ${JSON.stringify({ steps: [
+    { type: 'loop', max: '"><a href=x>', until: { by: 'human', ask: 'ok?' }, steps: [{ type: 'skill', ref: 'plan' }] },
+    { type: '"><b>x</b>', ref: 'y' },
+  ] })} -->\n`;
+  const w = parse(text);
+  assert.equal(w.steps[0].max, 1);
+  assert.equal(w.steps[1].type, 'gate');
+  assert.ok(!JSON.stringify(w.steps).includes('<'));
+});
+
+test('a workflow is never written through a link inside a project', () => {
+  const root = tmpDir('wf-link');
+  const project = path.join(root, 'proj');
+  const elsewhere = path.join(root, 'elsewhere');
+  fs.mkdirSync(path.join(project, '.claude', 'skills'), { recursive: true });
+  fs.mkdirSync(elsewhere);
+  fs.symlinkSync(elsewhere, path.join(project, '.claude', 'skills', 'deploy'));
+  const ctx = { claudeDir: path.join(root, 'home'), projects: [{ path: project }] };
+  assert.ok(targetOf('deploy', project, ctx).error, 'the skill folder is a link');
+  // The project's .claude is a link out of the project
+  const other = path.join(root, 'proj2');
+  fs.mkdirSync(other);
+  fs.symlinkSync(elsewhere, path.join(other, '.claude'));
+  assert.ok(targetOf('deploy', other, { ...ctx, projects: [{ path: other }] }).error, '.claude leads out of the project');
+  assert.ok(targetOf('fresh', project, ctx).file, 'a new folder in the project is fine');
+});

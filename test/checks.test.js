@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { scan } from '../server/scan.js';
-import { diagnose, relations, importsOf, similarDescriptions, startupContext, estTokens } from '../server/checks.js';
+import { diagnose, relations, importsOf, similarDescriptions, startupContext, estTokens, handWorkflows } from '../server/checks.js';
 import { makeHome } from './fixtures.js';
 import { writeTree } from './helpers.js';
 
@@ -160,4 +160,12 @@ test('CLAUDE.md and AGENTS.md that say the same are flagged, unless one imports 
   assert.deepEqual(d2.map((x) => [x.args.other, x.args.pct]).sort(), [['AGENTS.md', 100], ['CLAUDE.md', 100]]);
   // The fixture's CLAUDE.md imports AGENTS.md: fine
   assert.ok(!d.some((x) => x.code === 'doc-overlap'));
+});
+
+test('a skill folder name with regex characters is matched as text, not as a pattern', () => {
+  const its = ['foo[', 'x(a+)+b'].map((n) => ({ id: n, kind: 'skill', source: 'project', name: n, invoke: n, path: `/p/.claude/skills/${n}/SKILL.md`, enabled: true }));
+  its.push({ id: 'w', kind: 'skill', source: 'project', name: 'w', invoke: 'w', path: '/p/.claude/skills/w/SKILL.md', enabled: true });
+  const t0 = Date.now();
+  assert.doesNotThrow(() => handWorkflows(its));
+  assert.ok(Date.now() - t0 < 1000);
 });

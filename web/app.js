@@ -1038,7 +1038,7 @@ function stepHtml(st, path, inLoop) {
   } else if (st.type === 'gate') {
     body = checkHtml(st.check, path, 'check');
   } else {
-    body = `<label class="small">${esc(tr('loopMax'))} <input type="number" min="1" max="10" data-wfp="${path}" data-f="max" value="${st.max}" style="width:56px"></label>
+    body = `<label class="small">${esc(tr('loopMax'))} <input type="number" min="1" max="10" data-wfp="${path}" data-f="max" value="${esc(st.max)}" style="width:56px"></label>
       <span class="small muted">${esc(tr('loopUntil'))}</span>${checkHtml(st.until, path, 'until')}`;
   }
   const tools = `<span class="wf-tools"><button class="icon-btn" type="button" data-mv="${path}" data-d="-1" aria-label="${esc(tr('moveUp'))}">↑</button><button class="icon-btn" type="button" data-mv="${path}" data-d="1" aria-label="${esc(tr('moveDown'))}">↓</button><button class="icon-btn" type="button" data-rm="${path}" aria-label="${esc(tr('remove'))}">✕</button></span>`;
@@ -1269,7 +1269,7 @@ function runsHtml() {
   }).join('');
 }
 // A run's steps as dots: shape by kind, colour by how far it got; the step and its state in the tooltip
-const stepDots = (r) => `<span class="dots" role="img" aria-label="${esc(r.steps.map((x) => `${x.path} ${tr(`ss_${x.status}`)}`).join(', '))}">${r.steps.map((x, i) => `${i ? `<b class="${x.status === 'todo' ? '' : 'on'}"></b>` : ''}<i class="sd ${x.type} s-${x.status}" title="${esc(`${x.path} ${stepLabel(x)}${x.round ? ` \u00b7 ${tr('roundOf', { r: x.round })}` : ''} \u00b7 ${tr(`ss_${x.status}`)}`)}"></i>`).join('')}</span>`;
+const stepDots = (r) => `<span class="dots" role="img" aria-label="${esc(r.steps.map((x) => `${x.path} ${tr(`ss_${x.status}`)}`).join(', '))}">${r.steps.map((x, i) => `${i ? `<b class="${x.status === 'todo' ? '' : 'on'}"></b>` : ''}<i class="sd ${esc(x.type)} s-${esc(x.status)}" title="${esc(`${x.path} ${stepLabel(x)}${x.round ? ` \u00b7 ${tr('roundOf', { r: x.round })}` : ''} \u00b7 ${tr(`ss_${x.status}`)}`)}"></i>`).join('')}</span>`;
 let runsTimer = 0;
 async function loadRuns() {
   clearTimeout(runsTimer);

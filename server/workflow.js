@@ -20,6 +20,7 @@ import { readJson, writeJson } from './store.js';
 export const MARK = '<!-- docket-workflow v1';
 const MAX_STEPS = 30;
 const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const ANY_REF = { skill: { has: () => true }, agent: { has: () => true } };
 const oneLine = (s, max) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 // ---------- checking what the editor sends ----------
@@ -163,7 +164,10 @@ export function parse(text) {
   try { data = JSON.parse(head.slice(jsonStart)); } catch { return null; }
   const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(s)?.[1] || '';
   const field = (k) => (new RegExp(`^${k}:\\s*(.*)$`, 'm').exec(fm)?.[1] || '').trim();
-  const w = { name: field('name'), description: field('description'), steps: Array.isArray(data.steps) ? data.steps : [] };
+  // The file may come from anyone (a plugin, a cloned project): its steps get the editor's checks,
+  // with any skill or agent name allowed
+  const steps = (Array.isArray(data.steps) ? data.steps : []).slice(0, MAX_STEPS).map((x, i) => stepOf(x, ANY_REF, String(i + 1), [], false));
+  const w = { name: field('name'), description: field('description'), steps };
   if (typeof data.created === 'string') w.created = data.created;
   return w;
 }
@@ -186,7 +190,22 @@ export function targetOf(name, location, { claudeDir, projects }) {
   if (!base) return { error: 'location' };
   const file = path.join(base, name, 'SKILL.md');
   if (path.dirname(path.dirname(file)) !== base) return { error: 'name' };
+  // A link in the way would send the write elsewhere: the skill's folder must not be a link, and a
+  // project's skills folder must really be inside the project
+  const dir = path.join(base, name);
+  if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) return { error: 'location' };
+  if (location !== 'user') {
+    const root = realOf(location);
+    if (!realOf(base).startsWith(root + path.sep)) return { error: 'location' };
+  }
   return { file };
+}
+
+// The real path of p, following links in the part of it that exists
+function realOf(p) {
+  for (let q = p; ; q = path.dirname(q)) {
+    try { return path.join(fs.realpathSync(q), path.relative(q, p)); } catch { if (q === path.dirname(q)) return p; }
+  }
 }
 
 function current(file) {
