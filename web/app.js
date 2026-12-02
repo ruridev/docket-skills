@@ -166,8 +166,12 @@ const KIND_ICON = {
   hook: svg('<path d="M18 4v7a6 6 0 0 1-12 0V9"/><path d="M3 12l3-3 3 3"/>'),
   mcp: svg('<rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/>'),
   doc: svg('<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/>'),
+  // Workflow steps that are not items: a check and a repeat, in the same line style
+  gate: svg('<path d="M12 3l9 9-9 9-9-9z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>'),
+  loop: svg('<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>'),
 };
-const kindIcon = (kind) => `<span class="ki" title="${esc(tr(`k_${kind}`))}">${KIND_ICON[kind] || ''}</span>`;
+// The kind of an item or a step, the same icon on every screen; the kind's name is its tooltip
+const kindIcon = (kind, title = tr(`k_${kind}`)) => `<span class="ki k-${esc(kind)}"${title ? ` title="${esc(title)}"` : ''}>${KIND_ICON[kind] || ''}</span>`;
 const RANGES = ['7d', '30d', '90d', 'all'];
 const TOP = 10;
 const fmtN = (n) => (n == null ? '' : Number(n).toLocaleString(lang));
@@ -538,7 +542,7 @@ function renderFlowsSide() {
   if (!flows || !inv) { side.innerHTML = `<div class="side-empty">${esc(tr('loading'))}</div>`; return; }
   // A small route (one dot per step), then the first and last step; the whole order is the tooltip
   const row = (f) => `<button class="row-btn flow-row${ui.flow === flowKey(f) ? ' on' : ''}" type="button" title="${esc(f.steps.map(nameOf).join(' → '))}" data-flow="${esc(flowKey(f))}">
-      <span class="route-mini ${f.kind}" aria-hidden="true">${f.steps.map(() => '<i></i>').join('<b></b>')}</span>
+      ${routeMini(f.steps.map(kindOf), f.kind)}
       <span class="nm">${esc(nameOf(f.steps[0]))} … ${esc(nameOf(f.steps[f.steps.length - 1]))}</span>${madeMark(f)}<span class="c">${fmtN(f.sessions)}</span></button>`;
   const mine = flows.flows.filter((f) => f.kind === 'human');
   const inside = flows.flows.filter((f) => f.kind === 'inside');
@@ -566,7 +570,7 @@ function flowsMapHtml() {
   if (!flows.flows.length) return `<div class="empty-d">${esc(tr('noFlowsLong'))}</div>`;
   const max = Math.max(1, ...flows.flows.map((f) => f.sessions));
   const lane = (f) => `<button class="lane${f.kind === 'inside' ? ' auto' : ''}" type="button" data-flow="${esc(flowKey(f))}" aria-label="${esc(f.steps.map(nameOf).join(' → '))}">
-      <span class="route" style="--w:${(2 + (f.sessions / max) * 8).toFixed(1)}px">${f.steps.map((id) => `<span class="stop">${esc(nameOf(id))}</span>`).join('')}</span>
+      <span class="route" style="--w:${(2 + (f.sessions / max) * 8).toFixed(1)}px">${f.steps.map((id) => stopHtml(kindOf(id), nameOf(id))).join(wireHtml())}</span>
       ${mixBar(f)}
       <span class="lane-n" data-tip="${esc(`${tr('kSessions')} · ${tr('kLast')} ${fmtDay(f.last)}`)}"><strong>${fmtN(f.sessions)}</strong><small>${esc(tr('kSessions'))}</small></span>
       ${madeMark(f) || '<span></span>'}</button>`;
@@ -585,14 +589,14 @@ function flowsMapHtml() {
 function flowHtml(f) {
   // An arrow is dotted when an earlier step's text already mentions the next skill
   const mentioned = (i) => f.steps.slice(0, i).some((id) => (inv.refs?.[id] || []).includes(f.steps[i]));
-  const chain = f.steps.map((id, i) => `${i ? `<span class="big-arrow${mentioned(i) ? ' known' : ''}"${mentioned(i) ? ` data-tip="${esc(tr('alreadyMentioned'))}"` : ''}></span>` : ''}<button class="big-stop${ui.peek?.id === id ? ' on' : ''}" type="button" aria-pressed="${ui.peek?.id === id}" data-goto="${id}"><span class="no">${i + 1}</span>${esc(nameOf(id))}</button>`).join('');
+  const chain = f.steps.map((id, i) => `${i ? wireHtml(mentioned(i) ? 'known' : '', mentioned(i) ? tr('alreadyMentioned') : '') : ''}${stopHtml(kindOf(id), nameOf(id), { id, lg: true, now: ui.peek?.id === id })}`).join('');
   const share = (cls, key, n) => `<span><i class="${cls}"></i>${esc(tr(key))} ${fmtN(n)}</span>`;
   return `<div class="d-head"><div class="d-title"><div class="line">
       <button class="btn btn-sm" type="button" data-act="flowsAll">← ${esc(tr('flowsAll'))}</button>
       <h1>${esc(tr(f.kind === 'inside' ? 'flowsInside' : 'flowsMine'))}</h1><span class="mark" data-tip="${esc(tr(f.kind === 'inside' ? 'flowInsideHelp' : 'flowMineHelp', { n: f.sessions }))}">${INFO_ICON}</span></div></div>
       ${f.madeAs ? '' : `<div class="d-act"><button class="btn btn-primary" type="button" data-act="flowToWorkflow">${esc(tr('makeWorkflow'))}</button></div>`}</div>
     ${f.madeAs ? `<div class="made-box">${CHECK_ICON}<span class="grow">${esc(tr('madeAs', { name: f.madeAs.name }))}</span><button class="btn btn-sm" type="button" data-wfopen="${esc(f.madeAs.id)}">${esc(tr('openWorkflow'))}</button></div>` : ''}
-    <div class="big-chain">${chain}</div>
+    <div class="route lg">${chain}</div>
     <section class="usage-row">
       <div class="big-n" data-tip="${esc(`${tr(`r_${ui.range}`)} · ${tr('kLast')} ${fmtDay(f.last)}`)}"><strong>${fmtN(f.sessions)}</strong><span>${esc(tr('kSessions'))}</span></div>
       <div class="how">${mixBar(f)}<div class="legend">${share('m-h', 'kChained', f.human)}${share('m-x', 'kMixed', f.mixed)}${share('m-i', 'kInside', f.inside)}</div></div>
@@ -636,8 +640,20 @@ async function openWorkflow(id) {
   startWorkflow(r.data.workflow, id, r.data.location, !!r.data.hand);
 }
 
-// Step shapes, the same everywhere: skill = dot, agent = square, check = diamond, repeat = ring
-const shape = (type, title = '') => `<span class="sh ${esc(type)}"${title ? ` title="${esc(title)}"` : ''}></span>`;
+// A step's kind: the same line icon as in the list (see KIND_ICON)
+const shape = (type, title = '') => kindIcon(type, title);
+// One look for a skill, agent or step wherever it appears: its kind's icon, then its name.
+// lg on a page of its own; with an id it opens in the side panel; now marks the one in use.
+function stopHtml(type, name, { id, lg, now, me, badge = '', title = '' } = {}) {
+  const cls = `stop k-${esc(type)}${lg ? ' lg' : ''}${now ? ' now' : ''}${me ? ' me' : ''}`;
+  const inner = `${KIND_ICON[type] ? shape(type) : ''}<span class="stop-l">${esc(name)}</span>${badge}`;
+  const t = title ? ` title="${esc(title)}"` : '';
+  return id ? `<button class="${cls}" type="button"${t} data-goto="${id}">${inner}</button>` : `<span class="${cls}"${t}>${inner}</span>`;
+}
+const wireHtml = (cls = '', tip = '') => `<span class="wire${cls ? ` ${cls}` : ''}"${tip ? ` data-tip="${esc(tip)}"` : ''}></span>`;
+// The same steps, small, for a list row: icons joined by short lines
+const routeMini = (types, cls = '') => `<span class="route-mini${cls ? ` ${cls}` : ''}" aria-hidden="true">${types.map((t) => shape(t)).join('<b></b>')}</span>`;
+const kindOf = (id) => byId(id)?.kind || 'skill';
 // Steps in order, a repeat followed by the steps inside it: [{ path, type, label, step }]
 function flatSteps(steps, prefix = '') {
   return (steps || []).flatMap((st, i) => {
@@ -654,7 +670,7 @@ function renderWfSide() {
   const side = $('#side');
   if (!inv) { side.innerHTML = `<div class="side-empty">${esc(tr('loading'))}</div>`; return; }
   const row = (it) => `<button class="row-btn${ui.wf?.id === it.id ? ' on' : ''}" type="button" title="${esc(it.source === 'user' ? '~/.claude' : it.ownerLabel)}" data-wfopen="${it.id}"><span class="nm mono">${esc(it.name)}</span>${liveDot(it.id)}
-      <span class="strip" aria-hidden="true">${flatSteps(wfInfo.get(it.id)?.steps).map((x) => shape(x.type)).join('')}</span></button>`;
+      ${routeMini(flatSteps(wfInfo.get(it.id)?.steps).map((x) => x.type))}</button>`;
   side.innerHTML = `<div class="side-tools"><div class="search-row"><button class="btn btn-primary grow" type="button" data-act="newWorkflow">+ ${esc(tr('newWorkflow'))}</button><span class="mark" data-tip="${esc(tr('wfSideHelp'))}">${INFO_ICON}</span></div></div>
     <nav class="side-list" aria-label="${esc(tr('vWorkflows'))}">
       ${wfLists().map(([label, list, empty]) => `<section class="grp-wrap"><div class="grp" role="heading" aria-level="2">${esc(tr(label))}<span class="grow"></span><span class="n">${fmtN(list.length)}</span></div>
@@ -663,7 +679,6 @@ function renderWfSide() {
 }
 
 // Steps and numbers of every workflow, for the overview and the shapes in the list.
-// ponytail: two requests per workflow; one list endpoint if there are ever many.
 async function loadWfInfo() {
   if (!inv) return;
   const r = await api(`/api/workflows?range=${ui.range}`);
@@ -690,10 +705,10 @@ function wfOverviewHtml() {
   const row = (it) => {
     const info = wfInfo.get(it.id);
     const n = info?.measure?.stats?.runs || 0;
-    return `<button class="wrow" type="button" data-wfopen="${it.id}"><span class="nm">${esc(it.name)}${liveDot(it.id)}</span>
-      <span class="pipe-mini">${flatSteps(info?.steps).map((x, i) => `${i ? '<b></b>' : ''}${shape(x.type, x.label)}`).join('')}</span>
+    return `<button class="lane named" type="button" data-wfopen="${it.id}"><span class="nm">${esc(it.name)}${liveDot(it.id)}</span>
+      <span class="route">${pipeHtml(info?.steps || [], () => '', '', false)}</span>
       ${n ? resBar(info.measure) : `<span class="small muted">${esc(tr('noRunsShort'))}</span>`}
-      <span class="lane-n"><strong>${fmtN(n)}</strong><small>${esc(tr('runsWord'))}</small></span></button>`;
+      <span class="lane-n"><strong>${fmtN(n)}</strong><small>${esc(tr('runsWord'))}</small></span><span></span></button>`;
   };
   return `<div class="flows-map">
     <div class="map-head"><h1>${esc(tr('vWorkflows'))}</h1><span class="mark" data-tip="${esc(tr('wfHelp'))}">${INFO_ICON}</span><span class="grow"></span><div class="legend">${legend}</div></div>
@@ -774,18 +789,17 @@ function renderWfPage(box, w) {
 
 // ---------- measuring a workflow ----------
 const fmtDur = (ms) => (ms == null ? '\u2014' : ms < 3_600_000 ? tr('minutes', { n: Math.max(1, Math.round(ms / 60_000)) }) : tr('hours', { n: Math.floor(ms / 3_600_000), m: Math.round((ms % 3_600_000) / 60_000) }));
-const RESULT_KEYS = ['PASS', 'FAIL', 'BLOCKED', 'STOPPED', 'stale', 'active'];
-// A step as a node; a repeat is a box around its steps. badge(path) adds a corner number.
-function pipeHtml(steps, badge, prefix = '') {
+// Steps as stops joined by wires; a repeat is a box around its steps. badge(path) adds a corner number.
+// link: stops open in the side panel (not inside a row that is a button itself).
+function pipeHtml(steps, badge, prefix = '', link = true) {
   return steps.map((st, i) => {
     const path = `${prefix}${i + 1}`;
-    const wire = i ? '<span class="wire"></span>' : '';
-    if (st.type === 'loop') return `${wire}<span class="loopbox"><span class="lbl">↻ ${esc(tr('loopUpTo', { n: st.max }))}</span>${pipeHtml(st.steps, badge, `${path}.`)}</span>`;
-    const id = (st.type === 'skill' || st.type === 'agent') && inv.items.find((x) => x.kind === st.type && (x.invoke || x.name) === st.ref)?.id;
+    const wire = i ? wireHtml() : '';
+    if (st.type === 'loop') return `${wire}<span class="loopbox"><span class="lbl">↻ ${esc(tr('loopUpTo', { n: st.max }))}</span>${pipeHtml(st.steps, badge, `${path}.`, link)}</span>`;
+    const id = link && (st.type === 'skill' || st.type === 'agent') && inv.items.find((x) => x.kind === st.type && (x.invoke || x.name) === st.ref)?.id;
     // A check shows what it asks or runs; who checks is in the tooltip
     const what = st.type === 'gate' ? st.check?.ask || st.check?.run || st.check?.ref || tr('sh_gate') : st.ref;
-    const inner = `${shape(st.type)}<span class="node-l">${esc(what)}</span>${badge(path, st)}`;
-    return `${wire}${id ? `<button class="node ${st.type}" type="button" title="${esc(stepLabel(st))}" data-goto="${id}">${inner}</button>` : `<span class="node ${st.type}" title="${esc(stepLabel(st))}">${inner}</span>`}`;
+    return wire + stopHtml(st.type, what, { id, lg: link, badge: badge(path, st), title: stepLabel(st) });
   }).join('');
 }
 const bigN = (v, label, tip) => `<div class="big-n"${tip ? ` data-tip="${esc(tip)}"` : ''}><strong>${esc(v)}</strong><span>${esc(label)}</span></div>`;
@@ -816,7 +830,7 @@ function measureHtml(m) {
       <tr><td>${esc(tr('mRan'))}</td><td>${cell(c.before, 'ran')}</td><td>${cell(c.after, 'ran')}</td></tr></tbody></table></div>
       ${change != null ? `<p class="m0">${esc(tr(change >= 0 ? 'mDown' : 'mUp', { n: Math.abs(change) }))}</p>` : ''}`;
   const legend = RES_KEYS.filter((k) => r[k]).map((k) => `<span><i class="r-${k}"></i>${esc(tr(`res_${k}`))} ${fmtN(r[k])}</span>`).join('');
-  return `<div class="pipe">${pipeHtml(ui.wf.draft.steps, badge)}</div>
+  return `<div class="route lg">${pipeHtml(ui.wf.draft.steps, badge)}</div>
     ${s.runs ? `<section class="usage-row">
       ${bigN(fmtN(s.runs), tr('runsWord'), `${tr(`r_${m.range}`)}${s.runs < 5 ? `\n${tr('mFew')}` : ''}`)}
       ${bigN(ended ? `${Math.round((r.PASS / ended) * 100)}%` : '—', tr('mPassRate'), tr('mEnded', { n: ended }))}
@@ -836,7 +850,7 @@ function handMeasureHtml(m) {
   };
   const steps = m.steps.map((x) => ({ type: x.type, ref: x.ref }));
   const mention = m.steps.some((x) => !x.called) ? `<p class="m0 small muted">${m.steps.filter((x) => !x.called).map((x) => `${esc(x.ref)}: ${esc(tr('mentionOnly'))}`).join(' · ')}</p>` : '';
-  return `<div class="pipe hand">${pipeHtml(steps, badge)}</div>${mention}
+  return `<div class="route lg">${pipeHtml(steps, badge)}</div>${mention}
     ${s.runs ? `<section class="usage-row">
       ${bigN(fmtN(s.runs), tr('runsWord'), `${tr(`r_${m.range}`)}${s.runs < 5 ? `\n${tr('mFew')}` : ''}`)}
       ${bigN(`${Math.round((s.reached / s.runs) * 100)}%`, tr('mReached'), `${fmtN(s.reached)} / ${fmtN(s.runs)}\n${tr('mReachedSub')}`)}
@@ -996,13 +1010,10 @@ function renderLive() {
     const where = e.cwd ? e.cwd.split(/[\\/]/).pop() : e.sid.slice(0, 8);
     const who = e.who === 'auto' ? tr('who_auto') : tr('who_human');
     const state = tr(e.state === 'active' ? 'lvActive' : e.state === 'finished' ? 'rs_done' : 'lvIdle') + (e.state === 'finished' && e.run?.result ? ` · ${e.run.result}` : '');
-    const chip = (c, i) => {
-      const cls = `chip${i === e.calls.length - 1 ? ' now' : ''}`;
-      return `${i ? '<span class="arr"></span>' : ''}${c.id ? `<button class="${cls}" type="button" data-goto="${c.id}">${esc(c.name)}</button>` : `<span class="${cls}">${esc(c.name)}</span>`}`;
-    };
+    const chip = (c, i) => `${i ? wireHtml() : ''}${stopHtml(c.id ? kindOf(c.id) : 'skill', c.name, { id: c.id, now: i === e.calls.length - 1 })}`;
     return `<div class="sl st-${e.state}"><span class="bar" data-tip="${esc(state)}" aria-label="${esc(state)}"></span>
       <div class="who" title="${esc([e.cwd, e.branch, who].filter(Boolean).join(' · '))}"><span class="p">${esc(where)}</span><span class="b">${e.state === 'active' ? '<span class="live"></span>' : ''}${esc(e.branch || who)}</span></div>
-      <div class="chain">${e.calls.map(chip).join('')}${e.run ? stepDots(e.run) : ''}</div>
+      <div class="route wrap">${e.calls.map(chip).join('')}${e.run ? stepDots(e.run) : ''}</div>
       <div class="t" data-tip="${esc(`${tr('startedAgo', { t: fmtAgo(e.start) })} · ${who}`)}"><strong>${esc(fmtAgo(e.start))}</strong>${esc(e.state === 'idle' ? tr('quietFor', { t: fmtAgo(e.last) }) : state)}</div></div>`;
   };
   box.innerHTML = `<div class="flows-map">${head}<div class="lanes2">${live.map(row).join('')}</div></div>`;
@@ -1046,10 +1057,7 @@ function relHtml(it) {
   const L = side(inIds), R = side(outIds);
   const slots = (s) => s.shown.length + (s.more ? 1 : 0);
   const H = Math.max(slots(L), slots(R), 1) * REL_ROW;
-  const node = (id) => {
-    const t = byId(id);
-    return `<button class="gnode" type="button" title="${esc(`${tr(`k_${t.kind}`)} · ${t.source === 'user' ? tr('srcUser') : t.ownerLabel}`)}" data-goto="${t.id}">${esc(t.invoke || t.name)}</button>`;
-  };
+  const node = (id) => { const t = byId(id); return stopHtml(t.kind, t.invoke || t.name, { id: t.id, title: `${tr(`k_${t.kind}`)} · ${t.source === 'user' ? tr('srcUser') : t.ownerLabel}` }); };
   const col = (s, cls) => `<div class="gcol ${cls}" style="height:${H}px">${s.shown.map(node).join('')}${s.more ? `<span class="gmore">+${s.more}</span>` : ''}</div>`;
   // Each wire runs from a node's middle to this item's middle; nodes sit at (i + .5) / n of the column
   const wire = (n, fromLeft) => `<svg class="gwire" width="40" height="${H}" viewBox="0 0 40 ${H}" aria-hidden="true">${Array.from({ length: n }, (_, i) => {
@@ -1058,7 +1066,7 @@ function relHtml(it) {
   }).join('')}</svg>`;
   return `<section class="panel rel">${head}
     <div class="graph-cap"><span>${esc(tr('refsIn'))}</span><span>${esc(tr('refsOut'))}</span></div>
-    <div class="graph">${col(L, 'in')}${wire(slots(L), true)}<span class="gnode me">${esc(it.invoke || it.name)}</span>${wire(slots(R), false)}${col(R, 'out')}</div>
+    <div class="graph">${col(L, 'in')}${wire(slots(L), true)}${stopHtml(it.kind, it.invoke || it.name, { me: true })}${wire(slots(R), false)}${col(R, 'out')}</div>
   </section>`;
 }
 

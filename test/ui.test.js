@@ -102,8 +102,8 @@ test('every view renders, and text from files is escaped', async () => {
   const notes = t.inv.items.find((i) => i.name === 'release-notes');
   t.ui.sel = notes.id; t.renderDetail();
   assert.match(els.get('detail').innerHTML, /class="graph"/);
-  assert.match(els.get('detail').innerHTML, /data-goto="[0-9a-f]{12}">create-pr/);
-  assert.ok(!/data-sel="[0-9a-f]{12}">create-pr/.test(els.get('detail').innerHTML));
+  assert.match(els.get('detail').innerHTML, /<button class="stop k-skill" type="button" title="[^"]*" data-goto="[0-9a-f]{12}"><span class="ki k-skill"><svg[^]*?<\/svg><\/span><span class="stop-l">create-pr/);
+  assert.ok(!/data-sel="[0-9a-f]{12}"[^>]*>[^<]*create-pr/.test(els.get('detail').innerHTML));
 
   // Dropdowns (no <select>): sorting by name, and a searchable list once it is long
   t.renderSide();
@@ -139,6 +139,8 @@ test('every view renders, and text from files is escaped', async () => {
   t.ui.flow = [...ids].reverse().join('>');
   t.renderDetail();
   assert.match(els.get('detail').innerHTML, /data-wfopen="x"/);
+  // The same stop as on the workflow and running pages
+  assert.match(els.get('detail').innerHTML, /class="stop k-skill lg" type="button" data-goto="[0-9a-f]{12}"><span class="ki k-skill"><svg[^]*?<\/svg><\/span><span class="stop-l">release-notes/);
   t.ui.flow = '';
   await t.loadFlows();
 
@@ -148,7 +150,7 @@ test('every view renders, and text from files is escaped', async () => {
   assert.equal(t.ui.view, 'flows');
   assert.match(els.get('peek').innerHTML, /release-notes/);
   assert.equal(els.get('peek').hidden, false);
-  assert.match(els.get('peek').innerHTML, /data-goto="[0-9a-f]{12}">create-pr/);
+  assert.match(els.get('peek').innerHTML, /data-goto="[0-9a-f]{12}"><span class="ki k-skill"><svg[^]*?<\/svg><\/span><span class="stop-l">create-pr/);
   assert.ok(!/data-act="disable"/.test(els.get('peek').innerHTML), 'no switch-off button in the side panel');
   t.closePeek();
   assert.equal(els.get('peek').hidden, true);
@@ -184,7 +186,7 @@ test('every view renders, and text from files is escaped', async () => {
   const page = t.measureHtml(t.ui.wf.measure);
   assert.match(page, /notes-flow/);
   assert.match(page, /class="loopbox"/);
-  assert.match(page, /data-goto="[0-9a-f]{12}"><span class="sh skill"><\/span><span class="node-l">release-notes/);
+  assert.match(page, /class="stop k-skill lg" type="button" title="release-notes" data-goto="[0-9a-f]{12}"><span class="ki k-skill"><svg[^]*?<\/svg><\/span><span class="stop-l">release-notes/);
   // Where runs stopped is a number on the node
   const stuck = t.measureHtml({ ...t.ui.wf.measure, stats: { ...t.ui.wf.measure.stats, runs: 3, results: { PASS: 1, FAIL: 2, BLOCKED: 0, STOPPED: 0, stale: 0, active: 0 }, trouble: [{ path: '2.1', type: 'skill', ref: 'create-pr', fail: 2, blocked: 0 }] } });
   assert.match(stuck, /<span class="hot" data-tip="[^"]*FAIL 2">2<\/span>/);
@@ -195,8 +197,8 @@ test('every view renders, and text from files is escaped', async () => {
   await t.loadWfInfo();
   assert.deepEqual(asked, ['/api/workflows?range=30d'], 'one request for every workflow');
   t.renderWfEditor();
-  assert.match(els.get('detail').innerHTML, /<button class="wrow" type="button" data-wfopen="[0-9a-f]{12}"><span class="nm">notes-flow/);
-  assert.match(els.get('side').innerHTML, /class="sh loop"/);
+  assert.match(els.get('detail').innerHTML, /<button class="lane named" type="button" data-wfopen="[0-9a-f]{12}"><span class="nm">notes-flow/);
+  assert.match(els.get('side').innerHTML, /class="ki k-loop"/);
   // Written by hand: listed in its own group, opened read-only with runs and measure only
   t.renderSide();
   assert.match(els.get('side').innerHTML, /Written by hand[\s\S]*data-wfopen="[0-9a-f]{12}"><span class="nm mono">ship/);
@@ -225,7 +227,7 @@ test('every view renders, and text from files is escaped', async () => {
   t.renderSide(); t.renderDetail();
   const lv = els.get('detail').innerHTML;
   assert.match(lv, /class="sl st-active"/);
-  assert.match(lv, /class="chip now" type="button" data-goto="[0-9a-f]{12}">release-notes/);
+  assert.match(lv, /class="stop k-skill now" type="button" data-goto="[0-9a-f]{12}"><span class="ki k-skill"><svg[^]*?<\/svg><\/span><span class="stop-l">release-notes/);
   assert.match(lv, /class="sd skill s-current"/);
   assert.ok(lv.includes('&lt;b&gt;x&lt;/b&gt;') && !lv.includes('<b>x</b>'));
   assert.match(els.get('side').innerHTML, /<span class="nm mono">release-notes/);
