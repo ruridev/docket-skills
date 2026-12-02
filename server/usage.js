@@ -43,8 +43,10 @@ const hasToolResult = (content) => Array.isArray(content) && content.some((b) =>
  *   hooks: { day: { hookKey: { ok, err, block, cancel, ms } } }: runs of each hook, by how they ended
  *   first: { cwd: [{ at, tok }] }: input tokens of the first request of the last 20 sessions in a
  *          folder: what Claude Code loads before anything else, plus the first prompt
+ *   mcp:   { day: { key: { server: n } } }: MCP tool calls, under the call that held the stretch (or
+ *          the agent, inside a subagent); "-" when no call held it
  */
-export const TOTALS_VERSION = 8;
+export const TOTALS_VERSION = 9;
 function emptyTotals() { return { v: TOTALS_VERSION, days: {}, last: {}, seqs: {}, marks: {}, sess: {} }; }
 // A progress line is a line of its own: a mention inside a sentence (explaining them, say) is not one
 const MARK_RE = /^[ \t]*\[docket-(step|round|verdict|done) ([^\]\n]{1,40})\][ \t]*$/gm;
@@ -81,6 +83,7 @@ export function feed(st, rec, totals) {
   }
   // Records Claude Code keeps for itself (attachments, request copies…) say nothing about calls
   if (rec.type !== 'user' && rec.type !== 'assistant') return;
+
 
   if (rec.type === 'assistant' && msg.usage && !st.first && !rec.isSidechain && rec.cwd && !String(st.file || '').includes(SUBAGENT)) {
     st.first = true;
@@ -119,7 +122,8 @@ export function feed(st, rec, totals) {
   const typed = rec.type === 'user' && !rec.isMeta && !rec.isSidechain && !hasToolResult(content);
   // Tasks handed to subagents: their files are read later and give their tokens to this stretch's call
   const spawns = rec.type === 'assistant' && Array.isArray(content)
-    ? content.filter((b) => b && b.type === 'tool_use' && (b.name === 'Agent' || b.name === 'Task') && b.id).map((b) => String(b.id)) : [];
+    ? content.filter((b) => b && b.type === 'tool_use' && (b.name === 'Agent' || b.name === 'Task') && b.id)
+      .map((b) => ({ id: String(b.id), agent: b.input?.subagent_type ? `agent:${b.input.subagent_type}` : '' })) : [];
 
   // A pending call is settled by the meta line naming its skill folder. Lines in between (its tool
   // result, other tools of the same response) wait; a new response, prompt or call settles it by name.
@@ -134,6 +138,18 @@ export function feed(st, rec, totals) {
 
   // A prompt you typed ends the stretch
   if (typed) { st.open = null; st.typed = true; st.reads = []; }
+
+  // MCP tools (mcp__<server>__<tool>) used, by the call (settled above) or agent the stretch belongs to
+  if (rec.type === 'assistant' && Array.isArray(content)) {
+    for (const b of content) {
+      if (!b || b.type !== 'tool_use' || typeof b.name !== 'string' || !b.name.startsWith('mcp__')) continue;
+      const server = b.name.slice(5).split('__')[0];
+      const day = dayOf(rec.timestamp);
+      if (!server || !day) continue;
+      const d = (((totals.mcp ||= {})[day] ||= {})[st.via || st.open?.key || '-'] ||= {});
+      d[server] = (d[server] || 0) + 1;
+    }
+  }
 
   // Inside a call, reading another skill's SKILL.md (the Read tool, or cat / sed / head / tail) is
   // following it. After a prompt it is more likely editing or reviewing it, so that is left out.
@@ -216,8 +232,8 @@ function settle(st, totals, key) {
 }
 
 // ponytail: an entry whose subagent file never shows up stays; prune by day if this grows
-function noteSpawns(totals, ids, open) {
-  for (const id of ids) (totals.spawn ||= {})[id] = { key: open.key, day: open.day, who: open.who, sid: open.sid, at: open.at };
+function noteSpawns(totals, spawns, open) {
+  for (const s of spawns) (totals.spawn ||= {})[s.id] = { key: open.key, day: open.day, who: open.who, sid: open.sid, at: open.at, agent: s.agent };
 }
 
 const SUBAGENT = `${path.sep}subagents${path.sep}`;
@@ -229,12 +245,14 @@ function adopt(file, st, totals) {
   if (!owner) return;
   delete totals.spawn[id];
   st.open = { ...owner, reqs: [] };
+  st.via = owner.agent || ''; // MCP tools used in here go to the agent
   st.called = true; // calls inside it were not typed by you
 }
 
 // Most lines are tool output and replies. Only these can matter, so the rest skip JSON.parse.
 export function worthParsing(line, st) {
   if (line.includes('"hookEvent"') && line.includes('"type":"hook_')) return true; // a hook's end
+  if (line.includes('"name":"mcp__')) return true; // an MCP tool used
   if (line.includes('"name":"Skill"') || line.includes('"name":"Agent"') || line.includes('"name":"Task"') || line.includes('<command-name>') || line.includes('[docket-')) return true;
   if (st.pending) return true;
   if (!st.first && line.includes('"usage":') && line.includes('"type":"assistant"')) return true;

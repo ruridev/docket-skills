@@ -20,6 +20,7 @@ let usage = null; // { items: { id: totals }, ... } from /api/usage
 let flows = null; // { flows: [...] } from /api/flows
 let runs = []; // runs of workflow skills, from /api/runs
 let live = null; // sessions inside a skill call now, from /api/live
+let cmap = null; // { edges, mcp } from /api/map: what called what in the range
 const wfInfo = new Map(); // workflow id -> { steps, measure }, for the overview and the list
 const ui = {
   view: 'list', flow: '', // the list, or workflow candidates
@@ -30,6 +31,8 @@ const ui = {
   folds: new Set(), // folded sections left open, kept across redraws
   q: '', kind: 'all', showOff: false, sort: 'calls',
   open: loadJson('docket-skills-open', { user: true }), more: {},
+  mapMode: loadJson('docket-skills-map', 'conn'), // with nothing picked: the connection map, or the skill map tiles
+  mapScope: 'all', mapChecks: false, mapIdle: true, mapRefs: false, // mapRefs: show every mention, not just those of the node in focus
 };
 const bodies = new Map(); // id -> file text
 function loadJson(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch { return fallback; } }
@@ -327,7 +330,11 @@ function renderDetail() {
   if (ui.sel.startsWith('ctx:')) return renderContext(box, ui.sel.slice(4));
   if (ui.sel.startsWith('agents:')) return renderAgents(box, ui.sel.slice(7));
   const it = byId(ui.sel);
-  if (!it) { box.innerHTML = mapHtml(); return; }
+  if (!it) {
+    box.innerHTML = mapHtml();
+    if (ui.mapMode !== 'tiles') drawMap();
+    return;
+  }
   box.innerHTML = itemHtml(it, 'main');
   if (it.kind !== 'mcp' && !bodies.has(it.id)) loadBody(it.id);
 }
@@ -348,7 +355,9 @@ function layOut(items, x, y, w, h, out) {
 }
 const pct = (v, of) => `${((v / of) * 100).toFixed(3)}%`;
 const box4 = (r) => `left:${pct(r.x, MAP_W)};top:${pct(r.y, MAP_H)};width:${pct(r.w, MAP_W)};height:${pct(r.h, MAP_H)}`;
-function mapHtml() {
+const mapSwitch = () => `<div class="seg" role="group">${['conn', 'tiles'].map((m) => `<button type="button" class="${ui.mapMode === m ? 'on' : ''}" data-mapmode="${m}" aria-pressed="${ui.mapMode === m}">${esc(tr(m === 'conn' ? 'mapConn' : 'mapTiles'))}</button>`).join('')}</div>`;
+function mapHtml() { return ui.mapMode === 'tiles' ? tilesHtml() : connHtml(); }
+function tilesHtml() {
   const used = (it) => ['skill', 'agent', 'command'].includes(it.kind) && matches(it);
   const groups = groupsOf().map((g) => ({ g, items: g.items.filter(used).map((it) => ({ it, n: statOf(it)?.n || 0 })) })).filter((x) => x.items.length);
   const total = groups.reduce((a, x) => a + x.items.reduce((b, i) => b + i.n, 0), 0);
@@ -378,10 +387,232 @@ function mapHtml() {
   const legend = [['user', tr('srcUser')], ['plugin', tr('gPlugins')], ['project', tr('gProjects')]].map(([k, l]) => `<span><i class="src-${k}"></i>${esc(l)}</span>`).join('')
     + `<span><i class="idle"></i>${esc(tr('unusedShort'))}</span><span><i class="dot err"></i>${esc(tr('checks'))}</span>`;
   return `<div class="map">
-    <div class="map-head"><h1>${esc(tr('skillMap'))}</h1><span class="mark" data-tip="${esc(tr('mapHelp', { range: tr(`r_${ui.range}`) }))}">${INFO_ICON}</span><span class="grow"></span><div class="legend">${legend}</div></div>
+    <div class="map-head"><h1>${esc(tr('skillMap'))}</h1><span class="mark" data-tip="${esc(tr('mapHelp', { range: tr(`r_${ui.range}`) }))}">${INFO_ICON}</span><span class="grow"></span><div class="legend">${legend}</div>${mapSwitch()}</div>
     ${placed.length ? `<div class="tm">${tiles}</div>` : `<div class="empty-d">${esc(tr('noMatch'))}</div>`}
   </div>`;
 }
+
+// ---------- connection map: what calls what, left to right ----------
+// Lanes of docs, commands, skills, agents and MCP servers; hooks in a band below, in event order.
+// Solid lines are calls seen in the session history (width = count), dashed ones only mentions in a
+// file. Nodes are laid out by CSS; the lines are drawn after, from where the nodes ended up.
+const LANES = ['doc', 'command', 'skill', 'agent', 'mcp'];
+const HOOK_ORDER = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'SubagentStart', 'SubagentStop', 'TeammateIdle', 'Stop', 'StopFailure', 'PreCompact', 'PostCompact', 'SessionEnd'];
+const srcKey = (it) => (it.source === 'user' ? 'user' : it.source === 'plugin' ? 'plugin' : 'project');
+const callsOf = (it) => (it.kind === 'mcp' ? cmap?.mcp?.[it.id] || 0 : statOf(it)?.n || 0);
+const worstOf = (it) => { const ds = diagsOf(it); return ds.some((d) => d.level === 'err') ? 'err' : ds.some((d) => d.level === 'warn') ? 'warn' : ''; };
+let cm = null; // what the map drew: { edges, names, checks, live: Set('a>b'), liveNodes }; read when drawing lines
+let cmHover = '';
+let cmAnimated = false; // lines draw themselves in once, not on every refresh
+let cmSize = '';
+
+function connHtml() {
+  const groups = groupsOf();
+  if (!groups.some((g) => g.key === ui.mapScope)) ui.mapScope = 'all';
+  const pool = (ui.mapScope === 'all' ? groups.flatMap((g) => g.items) : groups.find((g) => g.key === ui.mapScope).items).filter(matches);
+  const lane = (k) => pool.filter((it) => it.kind === k && (!ui.mapIdle || k === 'doc' || callsOf(it) > 0));
+  const max = Math.max(1, ...pool.filter((it) => it.kind !== 'doc').map(callsOf));
+  const names = new Map();
+  const also = new Map(); // MCP server id -> the other places a server of its name is set up
+  const edges = [];
+  let order = 0;
+
+  const node = (it, sub = false) => {
+    const n = callsOf(it);
+    const used = it.kind === 'doc' || n > 0;
+    const h = sub ? 28 : it.kind === 'doc' ? 32 : Math.round(32 + 20 * Math.sqrt(n / max));
+    const name = it.kind === 'doc' ? (sub ? it.name : `${it.ownerLabel}/${it.name}`) : it.kind === 'command' ? `/${it.invoke || it.name}` : it.invoke || it.name;
+    names.set(it.id, name);
+    const lvl = worstOf(it);
+    const tip = [name, `${tr(`k_${it.kind}`)} · ${it.source === 'user' ? tr('srcUser') : it.ownerLabel}`, it.kind === 'doc' ? '' : `${tr('calls')} ${fmtN(n)}`, also.has(it.id) ? tr('mcpAlso', { places: also.get(it.id).join(', ') }) : '', ...diagsOf(it).filter((d) => d.level !== 'info').map(diagText)].filter(Boolean).join('\n');
+    return `<button class="cn c-${srcKey(it)}${sub ? ' sub' : ''}${h > 44 ? ' big' : ''}${used ? '' : ' idle'}${isOff(it) ? ' off' : ''}${ui.peek?.id === it.id ? ' on' : ''}" type="button" data-goto="${it.id}" data-cn="${it.id}" title="${esc(tip)}" style="--h:${h}px;--d:${cmAnimated ? 0 : Math.min(order++ * 0.02, 0.6).toFixed(2)}s;--u:${it.kind === 'doc' ? 0 : Math.round((100 * n) / max)}%"><span class="cn-n">${esc(name)}</span>${also.has(it.id) ? `<span class="cn-x">\u00d7${also.get(it.id).length + 1}</span>` : ''}<span class="cn-c">${it.kind === 'doc' || !n ? '' : fmtN(n)}</span>${lvl ? `<span class="dot ${lvl}"></span>` : ''}<span class="cn-bar"></span></button>`;
+  };
+
+  // Docs as a tree: each with the docs it @imports under it, and imports whose file is missing
+  const docs = lane('doc');
+  const docIds = new Set(docs.map((d) => d.id));
+  const imported = new Set(docs.flatMap((d) => (inv.refs?.[d.id] || []).filter((x) => docIds.has(x))));
+  const placed = new Set();
+  let docHtml = '';
+  const walk = (d, sub) => {
+    if (placed.has(d.id)) return;
+    placed.add(d.id);
+    docHtml += node(d, sub);
+    for (const c of inv.refs?.[d.id] || []) if (docIds.has(c)) walk(byId(c), true);
+    diagsOf(d).filter((x) => x.code === 'import-broken').forEach((x, i) => {
+      const id = `broken:${d.id}:${i}`;
+      const name = String(x.args?.path || '').split(/[\\/]/).pop();
+      names.set(id, name);
+      edges.push({ from: d.id, to: id, n: 0, kind: 'bad' });
+      docHtml += `<span class="cn sub broken" data-cn="${id}" title="${esc(diagText(x))}"><span class="cn-n">${esc(name)}</span><span class="dot err"></span></span>`;
+    });
+  };
+  docs.filter((d) => !imported.has(d.id)).forEach((d) => walk(d, false));
+  docs.forEach((d) => walk(d, false)); // docs that import each other
+
+  const cols = LANES.map((k, li) => {
+    let html;
+    let list = [];
+    if (k === 'doc') html = docHtml;
+    else {
+      list = lane(k);
+      // Tool names carry only a server's name, so servers of one name are one node: the one the
+      // calls are counted for (yours, then a project's, then a plugin's), naming the other places
+      if (k === 'mcp') {
+        const rank = { user: 0, project: 1, plugin: 2 };
+        const byName = new Map();
+        for (const it of [...list].sort((a, b) => rank[a.source] - rank[b.source])) byName.set(it.name, [...(byName.get(it.name) || []), it]);
+        list = [...byName.values()].map((same) => { if (same.length > 1) also.set(same[0].id, same.slice(1).map((x) => (x.source === 'user' ? tr('srcUser') : x.ownerLabel))); return same[0]; });
+      }
+      list.sort((a, b) => callsOf(b) - callsOf(a) || (a.invoke || a.name).localeCompare(b.invoke || b.name));
+      html = list.map((it) => node(it)).join('');
+    }
+    const count = k === 'doc' ? docs.length : list.length;
+    const sum = list.reduce((a, it) => a + callsOf(it), 0);
+    return `<section class="cm-lane" data-lane="${li}"><div class="cm-lh">${kindIcon(k, '')}<span>${esc(tr(`k_${k}`))}</span><span class="n">${fmtN(count)}${k === 'doc' ? '' : ` · ${esc(tr('calls'))} ${fmtN(sum)}`}</span></div><div class="cm-col">${html || '<span class="muted small">—</span>'}</div></section>`;
+  }).join('');
+
+  // Lines: calls seen first, then mentions of a pair never seen called
+  const shown = new Set(names.keys());
+  const seen = new Set();
+  for (const e of cmap?.edges || []) {
+    if (!shown.has(e.from) || !shown.has(e.to)) continue;
+    edges.push({ ...e, kind: 'obs' });
+    seen.add(`${e.from}>${e.to}`);
+  }
+  for (const [from, tos] of Object.entries(inv.refs || {})) {
+    for (const to of tos) {
+      if (!shown.has(from) || !shown.has(to) || seen.has(`${from}>${to}`)) continue;
+      edges.push({ from, to, n: 0, kind: byId(from)?.kind === 'doc' && byId(to)?.kind === 'doc' ? 'imp' : 'ref' });
+    }
+  }
+
+  // What runs now: the calls of sessions that are working, in order
+  const liveSet = new Set();
+  const liveNodes = new Set();
+  for (const s of (live || []).filter((x) => x.state === 'active')) {
+    const ids = s.calls.map((c) => c.id).filter(Boolean);
+    ids.forEach((id, i) => { liveNodes.add(id); if (i) liveSet.add(`${ids[i - 1]}>${id}`); });
+  }
+  const checks = new Set(pool.filter((it) => { const w = worstOf(it); return w === 'err' || w === 'warn'; }).map((it) => it.id));
+  cm = { edges, names, checks, live: liveSet, liveNodes };
+
+  // Hooks, one block per event in the order they fire
+  const hooks = pool.filter((i) => i.kind === 'hook');
+  const rank = (ev) => { const i = HOOK_ORDER.indexOf(ev); return i < 0 ? 99 : i; };
+  const events = [...new Set(hooks.map((h) => h.event))].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const band = events.length ? `<div class="cm-hooks"><div class="cm-lh">${kindIcon('hook', '')}<span>${esc(tr('hookEvents'))}</span><span class="n">${fmtN(hooks.length)} · ${esc(tr('hooksInOrder'))}</span></div>
+    <div class="cm-pipe">${events.map((ev) => {
+      const hs = hooks.filter((h) => h.event === ev);
+      const r = hs.reduce((a, h) => { const x = usage?.hooks?.[h.id]; if (x) { a.n += x.n; a.block += x.block; a.err += x.err + x.cancel; } return a; }, { n: 0, block: 0, err: 0 });
+      return `<button class="cm-ev" type="button" data-sel="hook:${esc(ev)}" style="--d:${cmAnimated ? 0 : 0.5}s"><span class="ev-n">${esc(ev)}</span><span class="ev-h">${hs.map((h) => `<i class="c-${srcKey(h)}"></i>`).join('')}</span>
+        <span class="ev-s"><span>${esc(tr('hookRuns'))} ${fmtN(r.n)}</span>${r.block ? `<span class="b-warn">${esc(tr('hookBlock', { n: fmtN(r.block) }))}</span>` : ''}${r.err ? `<span class="b-err">${esc(tr('hookErr', { n: fmtN(r.err) }))}</span>` : ''}</span>${eventDot(hs)}</button>`;
+    }).join('')}</div></div>` : '';
+
+  const scopes = [{ value: 'all', text: tr('mapAll') }, ...groups.map((g) => ({ value: g.key, text: g.label }))];
+  const line = (attrs) => `<svg width="28" height="8" aria-hidden="true"><path d="M1 4h26" ${attrs}/></svg>`;
+  const legend = [['user', tr('srcUser')], ['plugin', tr('gPlugins')], ['project', tr('gProjects')]].map(([k, l]) => `<span><i class="c-${k}"></i>${esc(l)}</span>`).join('')
+    + `<span>${line('class="lg-obs"')}${esc(tr('lgCalls'))}</span><button class="lg-btn${ui.mapRefs ? ' on' : ''}" type="button" data-act="mapRefs" aria-pressed="${ui.mapRefs}" title="${esc(tr('lgMentionTip'))}">${line('class="lg-ref"')}${esc(tr('lgMention'))}</button><span>${line('class="lg-bad"')}${esc(tr('lgBroken'))}</span><span>${line('class="lg-live"')}${esc(tr('lgLive'))}</span>`;
+  const empty = !pool.some((it) => LANES.includes(it.kind) || it.kind === 'hook');
+  return `<div class="map cm-map">
+    <div class="map-head"><h1>${esc(tr('connMap'))}</h1><span class="mark" data-tip="${esc(tr('connHelp', { range: tr(`r_${ui.range}`) }))}">${INFO_ICON}</span>
+      ${pickOne('mapScope', scopes, ui.mapScope, 'data-pick="mapScope"', tr('mapScope'))}<span class="grow"></span>
+      <button class="tgl${ui.mapChecks ? ' on' : ''}" type="button" data-act="mapChecks" aria-pressed="${ui.mapChecks}"><span class="dot err"></span>${esc(tr('mapChecks'))}</button>
+      <button class="tgl${ui.mapIdle ? ' on' : ''}" type="button" data-act="mapIdle" aria-pressed="${ui.mapIdle}">${esc(tr('mapHideUnused'))}</button>${mapSwitch()}</div>
+    <div class="legend cm-legend">${legend}</div>
+    ${empty ? `<div class="empty-d">${esc(tr('noMatch'))}</div>` : `<div class="cm-scroll"><div class="cm" id="cm"><svg class="cm-svg" aria-hidden="true"></svg><div class="cm-lanes">${cols}</div>${band}<div class="cm-tip" hidden></div></div></div>`}
+  </div>`;
+}
+
+// The nodes and lines to bring forward: the one hovered or open in the side panel and its
+// neighbours, or every item with a check when "checks only" is on
+function cmFocus() {
+  if (!cm) return null;
+  if (ui.mapChecks) return { nodes: cm.checks, edge: (e) => cm.checks.has(e.from) || cm.checks.has(e.to) };
+  const key = cmHover || (ui.peek && cm.names.has(ui.peek.id) ? ui.peek.id : '');
+  if (!key) return null;
+  const nodes = new Set([key]);
+  for (const e of cm.edges) { if (e.from === key) nodes.add(e.to); if (e.to === key) nodes.add(e.from); }
+  return { nodes, edge: (e) => e.from === key || e.to === key };
+}
+function applyFocus() {
+  const box = $('#cm');
+  if (!box?.querySelectorAll || !cm) return;
+  const f = cmFocus();
+  for (const el of box.querySelectorAll('[data-cn]')) {
+    el.classList.toggle('dim', !!f && !f.nodes.has(el.dataset.cn));
+    el.classList.toggle('now', cm.liveNodes.has(el.dataset.cn));
+  }
+  for (const p of box.querySelectorAll('.cm-svg [data-e]')) {
+    const e = cm.edges[Number(p.dataset.e)];
+    const hot = !!f && f.edge(e);
+    p.classList.toggle('hot', hot);
+    p.classList.toggle('dim', !!f && !hot);
+    // Mentions are many (a CLAUDE.md names dozens of skills): only those of the node in focus, unless asked
+    p.classList.toggle('hide', e.kind === 'ref' && !ui.mapRefs && !hot);
+  }
+}
+
+const cmObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { const b = $('#cm'); if (b && `${b.scrollWidth}x${b.scrollHeight}` !== cmSize) drawMap(); }) : null;
+function drawMap() {
+  const box = $('#cm');
+  if (!box?.querySelector || !cm) return; // not laid out (no page)
+  const svgEl = box.querySelector('.cm-svg');
+  const base = box.getBoundingClientRect();
+  cmSize = `${box.scrollWidth}x${box.scrollHeight}`;
+  svgEl.setAttribute('width', box.scrollWidth);
+  svgEl.setAttribute('height', box.scrollHeight);
+  const at = new Map();
+  for (const el of box.querySelectorAll('[data-cn]')) {
+    const r = el.getBoundingClientRect();
+    at.set(el.dataset.cn, { l: r.left - base.left, r: r.right - base.left, y: r.top - base.top + r.height / 2, lane: Number(el.closest('[data-lane]').dataset.lane) });
+  }
+  const maxE = Math.max(1, ...cm.edges.map((e) => e.n));
+  const draw = !cmAnimated && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let out = '';
+  cm.edges.forEach((e, i) => {
+    const a = at.get(e.from);
+    const b = at.get(e.to);
+    if (!a || !b) return;
+    let d;
+    if (a.lane === 0 && b.lane === 0) d = `M${a.l + 8} ${a.y + 10} V${b.y - 6} Q${a.l + 8} ${b.y} ${a.l + 14} ${b.y} H${b.l}`; // a doc and what it imports
+    else if (a.lane === b.lane) { const bow = Math.min(40, 16 + Math.abs(b.y - a.y) * 0.05); /* stays in the gap before the next lane */ d = `M${a.r} ${a.y} C${a.r + bow} ${a.y} ${b.r + bow} ${b.y} ${b.r} ${b.y}`; }
+    else if (a.lane < b.lane) { const c = (b.l - a.r) / 2; d = `M${a.r} ${a.y} C${a.r + c} ${a.y} ${b.l - c} ${b.y} ${b.l} ${b.y}`; }
+    else { const c = (a.l - b.r) / 2; d = `M${a.l} ${a.y} C${a.l - c} ${a.y} ${b.r + c} ${b.y} ${b.r} ${b.y}`; }
+    const w = e.kind === 'obs' ? (1.5 + 6.5 * Math.sqrt(e.n / maxE)).toFixed(1) : 1.5;
+    const solid = e.kind === 'obs' || e.kind === 'imp';
+    const from = byId(e.from);
+    out += `<path class="e e-${e.kind} c-${from ? srcKey(from) : 'user'}${draw && solid ? ' draw' : ''}" data-e="${i}" d="${d}" stroke-width="${w}"${draw && solid ? ' pathLength="1"' : ''}/>`;
+    if (cm.live.has(`${e.from}>${e.to}`)) out += `<path class="e-flow" data-e="${i}" d="${d}"/>`;
+    out += `<path class="e-hit" data-e="${i}" d="${d}"/>`;
+  });
+  svgEl.innerHTML = out;
+  cmAnimated = true;
+  applyFocus();
+  if (cmObserver && cmObserver.box !== box) { cmObserver.disconnect(); cmObserver.observe(box); cmObserver.box = box; }
+}
+
+function edgeText(e) {
+  const p = { from: cm.names.get(e.from) || '', to: cm.names.get(e.to) || '', n: fmtN(e.n) };
+  return tr(e.kind === 'obs' ? 'eCalls' : e.kind === 'ref' ? 'eMention' : e.kind === 'imp' ? 'eImport' : 'eBroken', p);
+}
+document.addEventListener('mouseover', (e) => {
+  if (!cm || !e.target.closest?.('#cm')) { if (cmHover) { cmHover = ''; applyFocus(); } return; }
+  const id = e.target.closest('[data-cn]')?.dataset.cn || '';
+  if (id !== cmHover) { cmHover = id; applyFocus(); }
+});
+document.addEventListener('mousemove', (e) => {
+  const box = e.target.closest?.('#cm');
+  const tip = box?.querySelector('.cm-tip');
+  const hit = e.target.closest?.('.e-hit');
+  if (!tip) return;
+  if (!hit || !cm) { tip.hidden = true; return; }
+  const r = box.getBoundingClientRect();
+  tip.textContent = edgeText(cm.edges[Number(hit.dataset.e)]);
+  tip.hidden = false;
+  tip.style.left = `${e.clientX - r.left + 12}px`;
+  tip.style.top = `${e.clientY - r.top + 14}px`;
+});
 
 // One item on one page: header, checks, usage, links, then folded details.
 // where is 'main' (the detail pane) or 'peek' (the side panel, which has no switch-off buttons:
@@ -434,12 +665,12 @@ const opts = (values, text = (v) => v) => values.map((v) => ({ value: v, text: t
 function openPeek(id) {
   ui.peek = { id };
   renderPeek();
-  if (ui.view === 'flows') renderDetail(); // mark the chosen step
+  if (ui.view === 'flows' || (ui.view === 'list' && !ui.sel)) renderDetail(); // mark the chosen step or node
 }
 function closePeek() {
   ui.peek = null;
   renderPeek();
-  if (ui.view === 'flows') renderDetail();
+  if (ui.view === 'flows' || (ui.view === 'list' && !ui.sel)) renderDetail();
 }
 function renderPeek() {
   const box = $('#peek');
@@ -1098,14 +1329,16 @@ async function loadLive() {
   if (r.ok) live = r.data.live;
   renderViews();
   if (ui.view === 'live') { renderSide(); renderDetail(); }
+  if (ui.view === 'list' && !ui.sel && ui.mapMode !== 'tiles' && inv) renderDetail(); // lines of what runs now
   liveTimer = setTimeout(loadLive, ui.view === 'live' ? 3000 : 10000);
 }
 
 let usageTimer = 0;
 async function loadUsage() {
   clearTimeout(usageTimer);
-  const r = await api(`/api/usage?range=${ui.range}`);
+  const [r, m] = await Promise.all([api(`/api/usage?range=${ui.range}`), api(`/api/map?range=${ui.range}`)]);
   if (r.ok) usage = r.data;
+  if (m.ok) cmap = m.data;
   renderSummary();
   renderSide();
   if (ui.view === 'list') renderDetail();
@@ -1356,6 +1589,7 @@ document.addEventListener('input', (e) => {
 // What a pick does, by the dropdown it came from
 function onPick(ms, value) {
   if (ms.dataset.pick === 'sort') { ui.sort = value; return renderSide(); }
+  if (ms.dataset.pick === 'mapScope') { ui.mapScope = value; cmAnimated = false; return renderDetail(); }
   if (ui.wf && (ms.dataset.wf || ms.dataset.wfp)) return onWfInput({ dataset: ms.dataset, value, tagName: 'SELECT' });
 }
 
@@ -1404,6 +1638,7 @@ document.addEventListener('click', async (e) => {
   }
   if (d.flow) { ui.flow = d.flow; renderSide(); return renderDetail(); }
   if (d.goto) return openPeek(d.goto);
+  if (d.mapmode) { ui.mapMode = d.mapmode; saveJson('docket-skills-map', ui.mapMode); cmAnimated = false; return renderDetail(); }
   if (d.wfopen) return openWorkflow(d.wfopen);
   if (d.add !== undefined && ui.wf) {
     const list = d.add ? stepAt(d.add).list[stepAt(d.add).i].steps : ui.wf.draft.steps;
@@ -1467,6 +1702,9 @@ document.addEventListener('click', async (e) => {
       return;
     }
     case 'showMap': ui.sel = ''; renderSide(); return renderDetail();
+    case 'mapChecks': ui.mapChecks = !ui.mapChecks; return renderDetail();
+    case 'mapIdle': ui.mapIdle = !ui.mapIdle; return renderDetail();
+    case 'mapRefs': ui.mapRefs = !ui.mapRefs; return renderDetail();
     case 'flowsAll': ui.flow = ''; renderSide(); return renderDetail();
     case 'wfAll': ui.wf = null; renderSide(); renderDetail(); return loadWfInfo();
     case 'wfEdit': ui.wfTab = 'edit'; renderWfEditor(); return previewSoon(0);

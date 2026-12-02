@@ -20,7 +20,7 @@ The sidebar groups everything by where it comes from: `~/.claude`, your plugins,
 - Hooks are shown per event (`SessionStart`, `PreToolUse`…). Opening an event lists every hook on it, from `~/.claude`, plugins and projects, with its matcher and command. Hooks whose matcher fits run together, in parallel.
 - Each hook also shows its runs in the chosen period, from your session history: how many, how many ended in an error, blocked the action or timed out, and how long one took on average. A run is matched to its hook by the hook's `statusMessage` if it has one, otherwise by its command.
 - Skills of a plugin that is off are hidden; tick **Show plugins that are off** under **Filter** to see them. **Filter** also picks the kind of item and the sort order.
-- With nothing picked, the list shows the **skill map**: one tile per skill, agent and command, sized by its calls in the chosen period and coloured by where it comes from. Unused ones are grey, and a dot marks a check that failed. Click a tile, or the map button next to **Filter** to come back.
+- With nothing picked, the list shows the **connection map** (see below), or, after you switch to **Tiles**, the **skill map**: one tile per skill, agent and command, sized by its calls in the chosen period and coloured by where it comes from. Unused ones are grey, and a dot marks a check that failed. Click a tile, or the map button next to **Filter** to come back.
 - An item opens on one page: its calls, tokens and cost, calls by day, links and calls by project. Calls by model and the file text are folded; hover over a number for what it counts.
 - Values that look like secrets are hidden: tokens and passwords in hook commands, MCP server `env` and header values, and the query string of MCP URLs.
 
@@ -35,6 +35,18 @@ What is read:
 A plugin's skills and commands are called as `plugin:name`, and the detail view shows that name.
 
 Two added projects can hold the same files, when one project's `.claude/skills` (or a skill in it) links to another project's. Those are listed once, under the project where the files are, with a note naming the other project. A link from `~/.claude` to a project's skill stays a separate item, since it makes the skill available everywhere.
+
+## Connection map
+
+The connection map shows what calls what, left to right: docs, commands, skills, agents and MCP servers, each in a column, with the hooks below in the order their events fire.
+
+- A node's colour stripe is where it comes from (`~/.claude`, a plugin, a project); its height and the thin bar under it are its calls in the chosen period. Unused ones are dashed, and a dot marks a check that failed. Docs are shown with the files they `@import` under them; an import whose file is missing is struck through in red.
+- **Solid lines** are calls seen in your session history, as wide as their count. A call made with no prompt typed since the call before was made by the skill or command holding that stretch: the last one called, not counting agents. A call made after you typed a prompt has no line in.
+- An agent's or skill's line to an MCP server counts the MCP tools it used: inside a subagent they go to the agent, otherwise to the call holding the stretch.
+- **Dashed lines** are names a file mentions that were never seen called in the period. They show for the node you point at or pick; press **Mentioned only** in the legend to show them all.
+- **Moving green lines** and a pulsing ring are what sessions are running right now (see [Running now](#running-now)).
+- Hover over a node to bring forward it and what it is connected to; hover over a line to see its count. Click a node for its details in the side panel, or a hook event for its hooks.
+- **Scope** picks one group (`~/.claude`, plugins, a project); **Checks only** brings forward the items with a check; **Hide unused** (on at first) leaves out what was not called in the period. The search box and the kind filter apply too.
 
 ## Usage numbers
 

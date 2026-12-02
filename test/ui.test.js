@@ -66,8 +66,14 @@ test('every view renders, and text from files is escaped', async () => {
   assert.equal(tip[0], '1 errors · 2 warnings');
   assert.deepEqual(tip.slice(1).sort(), ['broken: CLAUDE.md', 'no header: no-front', 'same name: create-pr']);
 
-  // Nothing picked: the skill map, one tile per skill, agent or command
+  // Nothing picked: the connection map, a lane per kind with a node per item
   assert.equal(t.ui.sel, '');
+  t.renderDetail();
+  assert.match(els.get('detail').innerHTML, /class="cm-lanes"/);
+  assert.match(els.get('detail').innerHTML, /<button class="cn c-user[^"]*" type="button" data-goto="[0-9a-f]+" data-cn="[0-9a-f]+"/);
+  assert.match(els.get('detail').innerHTML, /class="cn sub broken"/); // the CLAUDE.md @import whose file is missing
+  // Or the skill map, one tile per skill, agent or command
+  t.ui.mapMode = 'tiles';
   t.renderDetail();
   assert.match(els.get('detail').innerHTML, /class="tm"/);
   assert.match(els.get('detail').innerHTML, /class="tile src-user[^"]*" type="button" style="left:[\d.]+%;top:[\d.]+%;width:[\d.]+%;height:[\d.]+%"/);

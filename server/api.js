@@ -10,6 +10,7 @@ import { findFlows, draftSkill } from './flows.js';
 import { daysOf } from './usage.js';
 import { buildRuns, flatSteps } from './runs.js';
 import { buildLive } from './live.js';
+import { mapEdges } from './map.js';
 import { measure, reachedStep } from './measure.js';
 import { normalize, parse as parseWorkflow, render as renderWorkflow, preview as previewWorkflow, save as saveWorkflow, snapshotList as workflowSnapshots, snapshotRestore as restoreWorkflowSnapshot } from './workflow.js';
 import { disableSkill, restoreSkill, disabledList, togglePreview, toggleApply, snapshotList, snapshotRestore } from './disable.js';
@@ -147,6 +148,13 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       const handFirst = (f) => { const t = f.kind === 'inside' && items.find((i) => i.id === f.steps[0]); return t?.handWorkflow ? { id: t.id, name: t.name } : null; };
       const flows = findFlows({ totals: usage.totals, items, since }).map((f) => ({ ...f, draft: draftSkill(f, items), madeAs: made.get(f.steps.map(nameOf).join('>')) || handFirst(f) || null }));
       return { status: 200, body: { flows, range, progress: usage.progress } };
+    }
+    // What called what in the range, for the connection map
+    if (parts[0] === 'map' && parts.length === 1 && m === 'GET') {
+      freshen();
+      const range = ['7d', '30d', '90d', 'all'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '30d';
+      const map = mapEdges({ totals: usage.totals, items: (last || rescan()).items, days: daysOf(range, usage.totals) });
+      return { status: 200, body: { ...map, range, progress: usage.progress } };
     }
     // ---------- workflow skills ----------
     // What a step may call: the skills and agents that are on
