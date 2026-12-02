@@ -7,8 +7,10 @@
 docket-skills is a local web app that lists the [Claude Code](https://claude.com/claude-code) skills, agents, commands, hooks, MCP servers and instruction files on your PC in one place, and shows how often each one runs and what it costs, from your own session history.
 
 - **Inventory**: everything under `~/.claude`, your installed plugins, and the project folders you add.
+- **Connection map**: what calls what, from commands and skills to agents and MCP servers, drawn from your session history, with the sessions running right now.
 - **Usage**: calls, tokens and an estimated cost per skill and command, split into your own sessions and automated `claude -p` runs.
-- **Checks**: broken `@` imports, skills that share a name, skills you never use.
+- **Workflows**: skills you keep calling in the same order, made into one workflow skill, and each run followed step by step. docket-skills never starts Claude: you run skills in Claude Code as usual.
+- **Checks**: broken `@` imports, skills that share a name or say the same thing, CLAUDE.md and AGENTS.md that repeat each other, missing hook scripts, unused skills.
 - **Switch off**: move a skill out of the way, or turn a plugin off, and undo it later.
 
 Everything runs on your machine. There are no dependencies to install, and session text is never stored: only counts.
@@ -27,7 +29,7 @@ Open http://127.0.0.1:4610 and create your account. Details: [docs/setup.md](doc
 
 ## Security
 
-docket-skills reads your Claude Code settings and session history, and can change `~/.claude/settings.json` and `~/.claude/skills` when you ask it to. It listens on `127.0.0.1` only. Don't run it on a PC you share with other people. Details: [docs/SECURITY.md](docs/SECURITY.md).
+docket-skills reads your Claude Code settings and session history, and can change `~/.claude/settings.json`, `~/.claude/skills` and the skills of projects you add when you ask it to. It listens on `127.0.0.1` only. Don't run it on a PC you share with other people. Details: [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Documentation
 
