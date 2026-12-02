@@ -18,6 +18,7 @@ export function makeHome() {
     'agents/reader.md': '---\nname: reader\ndescription: Reads code.\nmodel: haiku\ntools:\n  - Read\n  - Bash(git log:*)\n---\n',
     'commands/git/sync.md': '---\ndescription: Sync the branch.\n---\n',
     'CLAUDE.md': '# Global\n\n@notes/missing.md\n',
+    'hooks/banner.js': '// prints a banner\n',
     'settings.json': {
       enabledPlugins: { 'tidy@acme': true, 'sleepy@acme': false },
       hooks: {

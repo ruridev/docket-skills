@@ -185,6 +185,9 @@ function diagsOf(it) {
   if (it.kind === 'skill' && !isOff(it) && usage && !usage.progress?.running && st && st.n === 0) {
     ds.push({ id: it.id, code: 'unused', level: 'info', args: { range: tr(`r_${ui.range}`), last: st.last ? fmtDay(st.last.at) : tr('never') } });
   }
+  // A hook that failed or timed out in the chosen period
+  const hr = it.kind === 'hook' && usage?.hooks?.[it.id];
+  if (hr && hr.err + hr.cancel > 0) ds.push({ id: it.id, code: 'hook-failing', level: 'warn', args: { err: hr.err, cancel: hr.cancel, n: hr.n, range: tr(`r_${ui.range}`) } });
   return ds;
 }
 const chev = '<svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -272,7 +275,7 @@ function renderSide() {
         }).join('')}
         ${!searching && rows.length > TOP ? `<button class="more" type="button" data-more="${esc(g.key)}">${esc(ui.more[g.key] ? tr('showTop', { n: TOP }) : tr('showRest', { n: rows.length - TOP }))}</button>` : ''}
         ${overviewRows(g) ? `<div class="hook-sec"><div class="sub">${esc(tr('overview'))}</div>${overviewRows(g)}</div>` : ''}
-        ${events.length ? `<div class="hook-sec"><div class="sub">${esc(tr('hookEvents'))}</div>${events.map(({ ev, n }) => `<button class="row-btn${ui.sel === `hook:${ev}` ? ' on' : ''}" type="button" data-sel="hook:${esc(ev)}">${kindIcon('hook')}<span class="nm">${esc(ev)}</span><span class="c">${esc(tr('nHooks', { n }))}</span></button>`).join('')}</div>` : ''}
+        ${events.length ? `<div class="hook-sec"><div class="sub">${esc(tr('hookEvents'))}</div>${events.map(({ ev, n }) => `<button class="row-btn${ui.sel === `hook:${ev}` ? ' on' : ''}" type="button" data-sel="hook:${esc(ev)}">${kindIcon('hook')}<span class="nm">${esc(ev)}</span>${eventDot(hooks.filter((h) => h.event === ev))}<span class="c">${esc(tr('nHooks', { n }))}</span></button>`).join('')}</div>` : ''}
       </div>` : ''}</section>`;
   }).join('');
   // Redrawing replaces the list: keep where it was scrolled to
@@ -295,6 +298,13 @@ function renderSide() {
     <nav class="side-list" aria-label="${esc(tr('inventory'))}">${groups || `<div class="side-empty">${esc(tr('noMatch'))}</div>`}</nav>`;
   const list = side.querySelector?.('.side-list');
   if (list) list.scrollTop = scrolled;
+}
+
+// The worst check of the hooks on one event, as a dot
+function eventDot(hooks) {
+  const ds = hooks.flatMap((h) => diagsOf(h).map((d) => ({ d, it: h })));
+  const lvl = ds.some((x) => x.d.level === 'err') ? 'err' : ds.some((x) => x.d.level === 'warn') ? 'warn' : '';
+  return lvl ? `<span class="dot ${lvl}" data-tip="${esc(ds.map((x) => `${tr(`b_${x.d.code}`)}: ${diagText(x.d)}`).join('\n'))}"></span>` : '';
 }
 
 // Pages about a whole group, under its items: what loads at startup
@@ -467,6 +477,13 @@ function mcpHtml(it) {
   </div>`;
 }
 
+// How a hook's runs ended in the chosen period, from the session history
+function hookRunsText(h) {
+  const r = usage?.hooks?.[h.id];
+  if (!r) return tr('hookNoRuns', { range: tr(`r_${ui.range}`) });
+  return [tr('hookRunsN', { n: fmtN(r.n), range: tr(`r_${ui.range}`) }), r.err && tr('hookErr', { n: fmtN(r.err) }), r.block && tr('hookBlock', { n: fmtN(r.block) }), r.cancel && tr('hookCancel', { n: fmtN(r.cancel) }), tr('hookAvg', { ms: fmtN(Math.round(r.ms / r.n)) })].filter(Boolean).join(' \u00b7 ');
+}
+
 // Every hook of one event, listed by source: yours, plugins, projects (matching hooks run in parallel).
 function renderHookEvent(box, ev) {
   const order = { user: 0, plugin: 1, project: 2 };
@@ -480,6 +497,8 @@ function renderHookEvent(box, ev) {
       <div class="kv"><span>${esc(tr('where'))}</span><code>${esc(where(h))}${isOff(h) ? ` · ${esc(tr('off'))}` : ''}  ${esc(h.path)}</code></div>
       <div class="kv"><span>matcher</span><code>${esc(h.matcher || tr('any'))}</code></div>
       <div class="kv"><span>${esc(h.hookType)}</span><code>${esc(h.command || '—')}</code></div>
+      <div class="kv"><span>${esc(tr('hookRuns'))}</span><code>${esc(hookRunsText(h))}</code></div>
+      ${diagsOf(h).map((d) => `<div class="notice ${d.level}"><span class="dot ${d.level}"></span><span>${esc(diagText(d))}</span></div>`).join('')}
     </div>`).join('')}</div>`;
 }
 

@@ -18,6 +18,7 @@ The sidebar groups everything by where it comes from: `~/.claude`, your plugins,
 
 - A group opens and closes when you press its name. An open group shows its top 10 (by the sort you chose) and a **Show more** button. While you search or filter by kind, every match is shown.
 - Hooks are shown per event (`SessionStart`, `PreToolUse`…). Opening an event lists every hook on it, from `~/.claude`, plugins and projects, with its matcher and command. Hooks whose matcher fits run together, in parallel.
+- Each hook also shows its runs in the chosen period, from your session history: how many, how many ended in an error, blocked the action or timed out, and how long one took on average. A run is matched to its hook by the hook's `statusMessage` if it has one, otherwise by its command.
 - Skills of a plugin that is off are hidden; tick **Show plugins that are off** under **Filter** to see them. **Filter** also picks the kind of item and the sort order.
 - With nothing picked, the list shows the **skill map**: one tile per skill, agent and command, sized by its calls in the chosen period and coloured by where it comes from. Unused ones are grey, and a dot marks a check that failed. Click a tile, or the map button next to **Filter** to come back.
 - An item opens on one page: its calls, tokens and cost, calls by day, links and calls by project. Calls by model and the file text are folded; hover over a number for what it counts.
@@ -168,6 +169,9 @@ A workflow candidate chained inside such a skill is marked **made**, with a butt
 | name differs | The name in a skill's header differs from its folder name. |
 | similar description | Two skills (that are on) have nearly the same description. Claude Code picks a skill by its description, so it can be unclear which one it uses. Compared locally, by shared words (and pairs of characters in Japanese, Chinese and Korean text). |
 | unused | A skill had no calls in the chosen period. |
+| no script | A hook's command runs a file by its full path (also through `~`, `$HOME`, `${CLAUDE_PLUGIN_ROOT}` or `${CLAUDE_PROJECT_DIR}`), and the file doesn't exist. |
+| not executable | A hook's command is the path of a file that is not executable. Through `sh`, `node` and the like it need not be. |
+| failing | A hook ended in an error or timed out in the chosen period. |
 | every tool | An agent has no `tools` line, so it can use every tool (editing, Bash, MCP…). Shown grey: it is often meant, but an agent that only reads is safer with its tools listed. |
 
 ## Links

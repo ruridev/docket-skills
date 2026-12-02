@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { readJson, writeJson } from './store.js';
+import { hookKey } from './scan.js';
 
 const BASE_DIR = 'Base directory for this skill: ';
 const ZERO = () => ({ in: 0, out: 0, cw5: 0, cw1: 0, cr: 0 });
@@ -39,13 +40,16 @@ const hasToolResult = (content) => Array.isArray(content) && content.some((b) =>
  *         too: kept here only, as read:<folder>, not counted as a use.
  *   marks: { sessionId: [{ at, m }] }: progress lines a workflow skill writes ("step 2.1", "verdict 2 PASS"…)
  *   sess:  { sessionId: { file, cwd, branch, who } }: where a session with calls ran (folder name only)
+ *   hooks: { day: { hookKey: { ok, err, block, cancel, ms } } }: runs of each hook, by how they ended
  *   first: { cwd: [{ at, tok }] }: input tokens of the first request of the last 20 sessions in a
  *          folder: what Claude Code loads before anything else, plus the first prompt
  */
-export const TOTALS_VERSION = 7;
+export const TOTALS_VERSION = 8;
 function emptyTotals() { return { v: TOTALS_VERSION, days: {}, last: {}, seqs: {}, marks: {}, sess: {} }; }
 // A progress line is a line of its own: a mention inside a sentence (explaining them, say) is not one
 const MARK_RE = /^[ \t]*\[docket-(step|round|verdict|done) ([^\]\n]{1,40})\][ \t]*$/gm;
+
+const HOOK_END = { hook_success: 'ok', hook_non_blocking_error: 'err', hook_blocking_error: 'block', hook_cancelled: 'cancel' };
 
 function bucket(totals, day, key, who) {
   const d = (totals.days[day] ||= {});
@@ -63,6 +67,18 @@ export function feed(st, rec, totals) {
   const content = msg.content;
   const req = rec.type === 'assistant' ? rec.requestId || msg.id || null : null;
 
+  // A hook ran: Claude Code notes how it ended as an attachment
+  const end = rec.type === 'attachment' && HOOK_END[rec.attachment?.type];
+  if (end && rec.attachment.hookEvent) {
+    const day = dayOf(rec.timestamp);
+    if (day) {
+      const a = rec.attachment;
+      const h = (((totals.hooks ||= {})[day] ||= {})[hookKey(a.hookEvent, String(a.command || ''))] ||= { ok: 0, err: 0, block: 0, cancel: 0, ms: 0 });
+      h[end]++;
+      h.ms += Number(a.durationMs) || 0;
+    }
+    return;
+  }
   // Records Claude Code keeps for itself (attachments, request copies…) say nothing about calls
   if (rec.type !== 'user' && rec.type !== 'assistant') return;
 
@@ -218,6 +234,7 @@ function adopt(file, st, totals) {
 
 // Most lines are tool output and replies. Only these can matter, so the rest skip JSON.parse.
 export function worthParsing(line, st) {
+  if (line.includes('"hookEvent"') && line.includes('"type":"hook_')) return true; // a hook's end
   if (line.includes('"name":"Skill"') || line.includes('"name":"Agent"') || line.includes('"name":"Task"') || line.includes('<command-name>') || line.includes('[docket-')) return true;
   if (st.pending) return true;
   if (!st.first && line.includes('"usage":') && line.includes('"type":"assistant"')) return true;
@@ -462,5 +479,16 @@ export function summarize({ totals, items, range, prices, dollars, skillUsage = 
     if (row.unpriced) sum.unpriced = true;
     if (it.kind === 'skill' && row.n === 0) sum.unused++;
   }
-  return { items: out, sum, range, first: days[0], last: days[days.length - 1], step };
+  // Hook runs in the range, per hook item
+  const runs = {};
+  for (const day of days) for (const [k, h] of Object.entries(totals.hooks?.[day] || {})) addTok((runs[k] ||= {}), h);
+  const hooks = {};
+  for (const it of items) {
+    if (it.kind !== 'hook') continue;
+    const found = (it.runKeys || []).map((k) => runs[k]).filter(Boolean);
+    if (!found.length) continue;
+    const r = found.reduce((a, h) => addTok(a, h), {});
+    hooks[it.id] = { ...r, n: r.ok + r.err + r.block + r.cancel };
+  }
+  return { items: out, hooks, sum, range, first: days[0], last: days[days.length - 1], step };
 }

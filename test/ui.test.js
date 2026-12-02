@@ -94,6 +94,7 @@ test('every view renders, and text from files is escaped', async () => {
   t.ui.sel = 'hook:SessionStart';
   t.renderDetail();
   assert.match(els.get('detail').innerHTML, /banner\.js/);
+  assert.match(els.get('detail').innerHTML, /Runs<\/span><code>none in 30 days/);
   for (const kind of ['all', 'skill', 'hook', 'mcp']) { t.ui.kind = kind; t.renderSide(); }
   t.ui.kind = 'all';
   t.ui.q = 'tidy';

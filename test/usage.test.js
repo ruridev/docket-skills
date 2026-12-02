@@ -6,6 +6,7 @@ import path from 'node:path';
 import { UsageIndex, feed, worthParsing, summarize, daysOf } from '../server/usage.js';
 import { dollars } from '../server/price.js';
 import { tmpDir } from './helpers.js';
+import { hookKey } from '../server/scan.js';
 
 const T = '2026-11-20T10:00:00.000Z';
 const base = { sessionId: 's1', cwd: '/tmp/work/shop', timestamp: T, entrypoint: 'cli' };
@@ -46,6 +47,17 @@ test('the first request of a session is kept per folder: input, cache write and 
   const t = run([typed('hi'), reply('x', 7, { isSidechain: true }), reply('r1', 10), reply('r2', 99)]);
   assert.deepEqual(t.first['/tmp/work/shop'].map((x) => x.tok), [30]);
   assert.ok(worthParsing(JSON.stringify(reply('r1', 10)), { open: null }));
+});
+
+test('hook runs are counted per day by how they ended, and summed per hook in the range', () => {
+  const end = (type, command, ms, e = {}) => ({ ...base, ...e, type: 'attachment', attachment: { type, hookEvent: 'Stop', hookName: 'Stop', command, durationMs: ms, exitCode: 0, stdout: 'SECRET-OUT' } });
+  const recs = [end('hook_success', 'guard.sh', 10), end('hook_success', 'guard.sh', 30), end('hook_non_blocking_error', 'guard.sh', 5), end('hook_cancelled', 'guard.sh', 5000), end('hook_blocking_error', 'other', 1)];
+  for (const r of recs) assert.ok(worthParsing(JSON.stringify(r), { open: null, first: true }));
+  const t = run(recs);
+  assert.ok(!JSON.stringify(t).includes('SECRET-OUT'));
+  const items = [{ id: 'H', kind: 'hook', runKeys: [hookKey('Stop', 'guard.sh')] }, { id: 'Q', kind: 'hook', runKeys: [hookKey('Stop', 'quiet')] }];
+  const sum = summarize({ totals: t, items, range: '30d', prices: { models: {} }, dollars, today: '2026-11-25' });
+  assert.deepEqual(sum.hooks, { H: { ok: 2, err: 1, block: 0, cancel: 1, ms: 5045, n: 4 } });
 });
 
 test('a slash command counts once, even when it loads a skill; claude -p runs count as automated', () => {

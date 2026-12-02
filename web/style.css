@@ -226,6 +226,7 @@ a.icon-btn { color: var(--muted); }
 .hooks { display: flex; flex-direction: column; gap: 10px; }
 .hook { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 2px 8px; font-size: 13px; }
 .hook .no { grid-row: span 3; font-weight: 600; color: var(--muted); }
+.hook .notice { grid-column: 2; }
 .hook .kv { display: flex; gap: 8px; min-width: 0; }
 .hook .kv span:first-child { flex: none; width: 72px; color: var(--muted); font-size: 12px; }
 .hook .kv code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; min-width: 0; }

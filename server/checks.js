@@ -82,6 +82,12 @@ export function diagnose(items, plugins = []) {
       if (it.fmName === null || !it.description) out.push({ id: it.id, code: 'skill-no-frontmatter', level: 'warn' });
       else if (it.fmName && it.fmName !== it.name) out.push({ id: it.id, code: 'skill-name-mismatch', level: 'warn', args: { fm: it.fmName, dir: it.name } });
     }
+    if (it.kind === 'hook' && it.script) {
+      let st = null;
+      try { st = fs.statSync(it.script.path); } catch { /* missing */ }
+      if (!st?.isFile()) out.push({ id: it.id, code: 'hook-script-missing', level: 'err', args: { path: it.script.path } });
+      else if (it.script.direct && process.platform !== 'win32' && !(st.mode & 0o111)) out.push({ id: it.id, code: 'hook-not-executable', level: 'warn', args: { path: it.script.path } });
+    }
     if (it.kind === 'agent' && it.tools === null && it.enabled !== false) out.push({ id: it.id, code: 'agent-all-tools', level: 'info' });
     if (it.kind === 'doc') {
       for (const imp of importsOf(bodyOf(it))) {

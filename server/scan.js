@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { readJson } from './store.js';
 
 const HEAD_BYTES = 16 * 1024; // enough for any frontmatter
@@ -112,16 +113,41 @@ function hooksFrom(hooks, file, base) {
     groups.forEach((g, gi) => {
       (Array.isArray(g?.hooks) ? g.hooks : []).forEach((h, hi) => {
         const command = h.type === 'command' || h.command ? String(h.command || '') : '';
+        const pluginRoot = base.source === 'plugin' ? base.root : '';
         out.push({
           ...base, kind: 'hook', name: event, event, path: file, key: `${event}.${gi}.${hi}`,
           matcher: String(g.matcher ?? ''), hookType: h.type || 'command',
           command: maskSecrets(command.length > 4000 ? command.slice(0, 4000) + '…' : command),
           description: '',
+          // How the session history names a run of it: its status message if it has one, else its command
+          runKeys: [...new Set([h.statusMessage || command, command.replaceAll('${CLAUDE_PLUGIN_ROOT}', pluginRoot)].filter(Boolean).map((c) => hookKey(event, c)))],
+          script: scriptOf(command, { home: base.home, pluginRoot, projectDir: base.source === 'project' ? base.root : '' }),
         });
       });
     });
   }
   return out;
+}
+
+export const hookKey = (event, command) => idOf('hook', event, command);
+
+const RUNNERS = new Set(['sh', 'bash', 'zsh', 'node', 'python', 'python3', 'bun', 'deno', 'ruby', 'perl', 'npx', 'tsx']);
+/**
+ * The script file a hook command runs, when it names one by an absolute path (after ~, $HOME,
+ * ${CLAUDE_PLUGIN_ROOT} and ${CLAUDE_PROJECT_DIR}): { path, direct }. direct: run as the command itself,
+ * so it must be executable; through sh or node it need not. Anything else (shell code, a program on
+ * the PATH, a variable it can't know) is null.
+ */
+export function scriptOf(command, { home = os.homedir(), pluginRoot = '', projectDir = '' } = {}) {
+  const words = (String(command).match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^(["'])(.*)\1$/, '$2'));
+  const runner = RUNNERS.has(path.basename(words[0] || ''));
+  const word = runner ? words.slice(1).find((w) => !w.startsWith('-')) : words[0];
+  if (!word) return null;
+  let p = word.replace(/^~(?=\/)/, home).replace(/^\$\{?HOME\}?(?=\/)/, home);
+  if (pluginRoot) p = p.replace(/^\$\{?CLAUDE_PLUGIN_ROOT\}?(?=\/)/, pluginRoot);
+  if (projectDir) p = p.replace(/^\$\{?CLAUDE_PROJECT_DIR\}?(?=\/)/, projectDir);
+  if (!path.isAbsolute(p) || p.includes('$')) return null;
+  return { path: p, direct: !runner };
 }
 
 function mcpFrom(servers, file, base) {
@@ -139,7 +165,7 @@ function docsIn(dir, names, base) {
 // ---------- the three kinds of source ----------
 
 function userItems(claudeDir, claudeJson) {
-  const base = { source: 'user', owner: 'user', ownerLabel: '~/.claude', enabled: true, root: claudeDir };
+  const base = { source: 'user', owner: 'user', ownerLabel: '~/.claude', enabled: true, root: claudeDir, home: path.dirname(claudeDir) };
   const settingsFile = path.join(claudeDir, 'settings.json');
   const settings = readJson(settingsFile, {});
   return [
@@ -171,12 +197,12 @@ export function pluginList(claudeDir) {
 const pathsOf = (root, v) => (Array.isArray(v) ? v : v ? [v] : []).filter((x) => typeof x === 'string').map((x) => path.resolve(root, x));
 const inside = (root, p) => p === root || p.startsWith(root + path.sep);
 
-function pluginItems(p) {
+function pluginItems(p, home) {
   if (!p.exists) return [];
   const root = p.installPath;
   const manifest = readJson(path.join(root, '.claude-plugin', 'plugin.json'), {});
   const name = manifest.name || p.name;
-  const base = { source: 'plugin', owner: p.key, ownerLabel: name, enabled: p.enabled, plugin: name, root };
+  const base = { source: 'plugin', owner: p.key, ownerLabel: name, enabled: p.enabled, plugin: name, root, home };
   const dirs = (field, def) => [path.join(root, def), ...pathsOf(root, manifest[field])].filter((d, i, a) => inside(root, d) && a.indexOf(d) === i);
   const items = [];
   for (const d of dirs('skills', 'skills')) items.push(...(isFile(path.join(d, 'SKILL.md')) ? skillsIn(path.dirname(d), base).filter((s) => s.dir === d) : skillsIn(d, base)));
@@ -194,9 +220,9 @@ function pluginItems(p) {
   return items;
 }
 
-function projectItems(project, claudeJson, label) {
+function projectItems(project, claudeJson, label, home) {
   const dir = project.path;
-  const base = { source: 'project', owner: dir, ownerLabel: label, enabled: true, root: dir };
+  const base = { source: 'project', owner: dir, ownerLabel: label, enabled: true, root: dir, home };
   if (!isDir(dir)) return [];
   const cdir = path.join(dir, '.claude');
   const settingsFile = path.join(cdir, 'settings.json');
@@ -229,12 +255,13 @@ export function projectLabels(paths) {
 
 /** Everything, as { items, plugins }. Each item gets a stable id from its kind, file and place in the file. */
 export function scan({ claudeDir, claudeJson, projects }) {
+  const home = path.dirname(claudeDir); // ~ in hook commands
   const plugins = pluginList(claudeDir);
   const labels = projectLabels(projects.map((p) => p.path));
   const items = [
     ...userItems(claudeDir, claudeJson),
-    ...plugins.flatMap(pluginItems),
-    ...projects.flatMap((p, i) => projectItems(p, claudeJson, labels[i])),
+    ...plugins.flatMap((p) => pluginItems(p, home)),
+    ...projects.flatMap((p, i) => projectItems(p, claudeJson, labels[i], home)),
   ];
   for (const it of items) {
     it.id = idOf(it.kind, it.path, it.key || it.name);
@@ -260,6 +287,7 @@ export function scan({ claudeDir, claudeJson, projects }) {
       } catch { /* gone */ }
     }
     delete it.root;
+    delete it.home;
     delete it.fm;
   }
   return { items: dropProjectCopies(items), plugins };

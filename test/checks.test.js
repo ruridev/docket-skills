@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { scan } from '../server/scan.js';
 import { diagnose, relations, importsOf, similarDescriptions, startupContext, estTokens } from '../server/checks.js';
 import { makeHome } from './fixtures.js';
+import { writeTree } from './helpers.js';
 
 const h = makeHome();
 const r = scan({ claudeDir: h.claudeDir, claudeJson: h.claudeJson, projects: [{ path: h.project }] });
@@ -132,4 +133,20 @@ test('agents: model and tools from the header; one with no tools line gets every
   const reviewer = item((i) => i.name === 'reviewer');
   assert.equal(reviewer.tools, null);
   assert.deepEqual(codesOf(reviewer), ['agent-all-tools']);
+});
+
+test('a hook whose script is missing is an error; one run directly that is not executable is a warning', () => {
+  const h2 = makeHome();
+  writeTree(h2.claudeDir, {
+    'hooks/plain.sh': 'exit 0\n',
+    'settings.json': { hooks: { Stop: [{ hooks: [
+      { type: 'command', command: '~/.claude/hooks/gone.sh' },
+      { type: 'command', command: '~/.claude/hooks/plain.sh' },
+      { type: 'command', command: 'sh ~/.claude/hooks/plain.sh' },
+    ] }] } },
+  });
+  const r2 = scan({ claudeDir: h2.claudeDir, claudeJson: h2.claudeJson, projects: [] });
+  const d2 = diagnose(r2.items, r2.plugins);
+  const codes = r2.items.filter((i) => i.event === 'Stop').map((it) => d2.filter((x) => x.id === it.id).map((x) => x.code));
+  assert.deepEqual(codes, [['hook-script-missing'], process.platform === 'win32' ? [] : ['hook-not-executable'], []]);
 });

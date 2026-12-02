@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { scan, frontmatter, maskSecrets, bodyOf } from '../server/scan.js';
-import { toolList } from '../server/scan.js';
+import { toolList, scriptOf, hookKey } from '../server/scan.js';
 import { projectCandidates } from '../server/api.js';
 import { makeHome } from './fixtures.js';
 
@@ -99,4 +99,22 @@ test('a tools line in any of its forms', () => {
   assert.deepEqual(toolList('[Read, "Grep"]'), ['Read', 'Grep']);
   assert.deepEqual(toolList('- Read - Bash(npm run test)'), ['Read', 'Bash(npm run test)']);
   assert.deepEqual(toolList('Read Grep'), ['Read', 'Grep']);
+});
+
+test('the script a hook command runs, when it names one by a full path', () => {
+  assert.deepEqual(scriptOf('~/.claude/hooks/guard.sh --strict', { home: '/home/a' }), { path: '/home/a/.claude/hooks/guard.sh', direct: true });
+  assert.deepEqual(scriptOf('/bin/sh "$HOME/hooks/x.sh"', { home: '/home/a' }), { path: '/home/a/hooks/x.sh', direct: false });
+  assert.deepEqual(scriptOf('node "${CLAUDE_PLUGIN_ROOT}/hooks/start.js"', { pluginRoot: '/p/tidy' }), { path: '/p/tidy/hooks/start.js', direct: false });
+  assert.equal(scriptOf('echo hi'), null);
+  assert.equal(scriptOf('if [ -z "$X" ]; then exit 0; fi'), null);
+  assert.equal(scriptOf('$UNKNOWN/run.sh'), null);
+});
+
+test('a hook is matched to its runs by its status message, or else its command', () => {
+  const h = makeHome();
+  const r = scan({ claudeDir: h.claudeDir, claudeJson: h.claudeJson, projects: [] });
+  const banner = r.items.find((i) => i.kind === 'hook' && i.command.includes('banner.js'));
+  assert.ok(banner.runKeys.includes(hookKey('SessionStart', 'node ~/.claude/hooks/banner.js')));
+  const plugin = r.items.find((i) => i.kind === 'hook' && i.source === 'plugin');
+  assert.ok(plugin.runKeys.includes(hookKey('SessionStart', `node "${h.pluginRoot}/hooks/start.js"`)));
 });
