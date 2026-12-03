@@ -401,6 +401,8 @@ div.grp:hover { background: var(--panel); }
 .lg-btn { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; margin: 0 -8px; border: 1px solid transparent; border-radius: 999px; background: none; color: var(--muted); font-size: 12px; }
 .lg-btn:hover { border-color: var(--border); color: var(--text); }
 .lg-btn.on { border-color: var(--accent); color: var(--accent); }
+.lg-src.off { color: var(--muted); text-decoration: line-through; }
+.lg-src.off i { opacity: .3; }
 .cm-svg .e-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: help; }
 @keyframes cm-flow { to { stroke-dashoffset: -14; } }
 @keyframes cm-draw { to { stroke-dashoffset: 0; } }

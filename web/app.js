@@ -32,7 +32,7 @@ const ui = {
   q: '', kind: 'all', showOff: false, sort: 'calls',
   open: loadJson('docket-skills-open', { user: true }), more: {},
   mapMode: loadJson('docket-skills-map', 'conn'), // with nothing picked: the connection map, or the skill map tiles
-  mapScope: 'all', mapChecks: false, mapIdle: true, mapRefs: false, // mapRefs: show every mention, not just those of the node in focus
+  mapOff: new Set(), mapChecks: false, mapIdle: true, mapRefs: false, // mapRefs: show every mention, not just those of the node in focus
 };
 const bodies = new Map(); // id -> file text
 function loadJson(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch { return fallback; } }
@@ -408,8 +408,7 @@ let cmSize = '';
 
 function connHtml() {
   const groups = groupsOf();
-  if (!groups.some((g) => g.key === ui.mapScope)) ui.mapScope = 'all';
-  const pool = (ui.mapScope === 'all' ? groups.flatMap((g) => g.items) : groups.find((g) => g.key === ui.mapScope).items).filter(matches);
+  const pool = groups.flatMap((g) => g.items).filter((it) => !ui.mapOff.has(srcKey(it)) && matches(it));
   const lane = (k) => pool.filter((it) => it.kind === k && (!ui.mapIdle || k === 'doc' || callsOf(it) > 0));
   const max = Math.max(1, ...pool.filter((it) => it.kind !== 'doc').map(callsOf));
   const names = new Map();
@@ -509,14 +508,13 @@ function connHtml() {
         <span class="ev-s"><span>${esc(tr('hookRuns'))} ${fmtN(r.n)}</span>${r.block ? `<span class="b-warn">${esc(tr('hookBlock', { n: fmtN(r.block) }))}</span>` : ''}${r.err ? `<span class="b-err">${esc(tr('hookErr', { n: fmtN(r.err) }))}</span>` : ''}</span>${eventDot(hs)}</button>`;
     }).join('')}</div></div>` : '';
 
-  const scopes = [{ value: 'all', text: tr('mapAll') }, ...groups.map((g) => ({ value: g.key, text: g.label }))];
   const line = (attrs) => `<svg width="28" height="8" aria-hidden="true"><path d="M1 4h26" ${attrs}/></svg>`;
-  const legend = [['user', tr('srcUser')], ['plugin', tr('gPlugins')], ['project', tr('gProjects')]].map(([k, l]) => `<span><i class="c-${k}"></i>${esc(l)}</span>`).join('')
+  const legend = [['user', tr('srcUser')], ['plugin', tr('gPlugins')], ['project', tr('gProjects')]].map(([k, l]) => { const on = !ui.mapOff.has(k); return `<button class="lg-btn lg-src${on ? '' : ' off'}" type="button" data-act="mapSrc" data-src="${k}" aria-pressed="${on}"><i class="c-${k}"></i>${esc(l)}</button>`; }).join('')
     + `<span>${line('class="lg-obs"')}${esc(tr('lgCalls'))}</span><button class="lg-btn${ui.mapRefs ? ' on' : ''}" type="button" data-act="mapRefs" aria-pressed="${ui.mapRefs}" title="${esc(tr('lgMentionTip'))}">${line('class="lg-ref"')}${esc(tr('lgMention'))}</button><span>${line('class="lg-bad"')}${esc(tr('lgBroken'))}</span><span>${line('class="lg-live"')}${esc(tr('lgLive'))}</span>`;
   const empty = !pool.some((it) => LANES.includes(it.kind) || it.kind === 'hook');
   return `<div class="map cm-map">
     <div class="map-head"><h1>${esc(tr('connMap'))}</h1><span class="mark" data-tip="${esc(tr('connHelp', { range: tr(`r_${ui.range}`) }))}">${INFO_ICON}</span>
-      ${pickOne('mapScope', scopes, ui.mapScope, 'data-pick="mapScope"', tr('mapScope'))}<span class="grow"></span>
+      <span class="grow"></span>
       <button class="tgl${ui.mapChecks ? ' on' : ''}" type="button" data-act="mapChecks" aria-pressed="${ui.mapChecks}"><span class="dot err"></span>${esc(tr('mapChecks'))}</button>
       <button class="tgl${ui.mapIdle ? ' on' : ''}" type="button" data-act="mapIdle" aria-pressed="${ui.mapIdle}">${esc(tr('mapHideUnused'))}</button>${mapSwitch()}</div>
     <div class="legend cm-legend">${legend}</div>
@@ -1589,7 +1587,6 @@ document.addEventListener('input', (e) => {
 // What a pick does, by the dropdown it came from
 function onPick(ms, value) {
   if (ms.dataset.pick === 'sort') { ui.sort = value; return renderSide(); }
-  if (ms.dataset.pick === 'mapScope') { ui.mapScope = value; cmAnimated = false; return renderDetail(); }
   if (ui.wf && (ms.dataset.wf || ms.dataset.wfp)) return onWfInput({ dataset: ms.dataset, value, tagName: 'SELECT' });
 }
 
@@ -1704,6 +1701,7 @@ document.addEventListener('click', async (e) => {
     case 'showMap': ui.sel = ''; renderSide(); return renderDetail();
     case 'mapChecks': ui.mapChecks = !ui.mapChecks; return renderDetail();
     case 'mapIdle': ui.mapIdle = !ui.mapIdle; return renderDetail();
+    case 'mapSrc': if (!ui.mapOff.delete(d.src)) ui.mapOff.add(d.src); cmAnimated = false; return renderDetail();
     case 'mapRefs': ui.mapRefs = !ui.mapRefs; return renderDetail();
     case 'flowsAll': ui.flow = ''; renderSide(); return renderDetail();
     case 'wfAll': ui.wf = null; renderSide(); renderDetail(); return loadWfInfo();
