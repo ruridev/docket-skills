@@ -638,6 +638,7 @@ function itemHtml(it, where) {
   return head
     + (usageKind ? usageHtml(it) : '')
     + `<div class="cols">${relHtml(it)}${usageKind ? projHtml(it) : ''}</div>`
+    + (usageKind ? fold('runTok', tr('byRun'), runTokHtml(it)) : '')
     + (usageKind ? fold('models', tr('byModel'), modelsHtml(it)) : '')
     + fold('content', tr('t_content'), contentHtml(it));
 }
@@ -805,6 +806,16 @@ function projHtml(it) {
   const top = proj.slice(0, 5);
   const rest = proj.slice(5).reduce((a, p) => a + p.n, 0);
   return `<section class="panel"><h3>${esc(tr('byProject'))}</h3>${top.length ? top.map((p) => `<div class="hbar"><span class="nm" title="${esc(p.name)}">${esc(p.name)}</span><span class="track"><i style="width:${(p.n / max) * 100}%"></i></span><span class="c">${fmtN(p.n)}</span></div>`).join('') + (rest ? `<div class="small muted">+${fmtN(rest)}</div>` : '') : '<span class="muted small">—</span>'}</section>`;
+}
+
+// Runs started with this item: every token up to the next prompt, the skills and subagents it called included
+function runTokHtml(it) {
+  const runs = statOf(it)?.runs || [];
+  const reading = !!usage?.progress?.running;
+  const when = (iso) => new Date(iso).toLocaleString(lang, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return runs.length ? `<p class="small muted">${esc(tr('byRunHelp'))}</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(tr('runStart'))}</th><th>${esc(tr('project'))}</th><th>${esc(tr('kTokens'))}</th><th>${esc(tr('runTime'))}</th><th>${esc(tr('kCost'))}</th></tr></thead><tbody>
+    ${runs.map((r) => `<tr><td title="${esc(whoLabel(r.who))}">${esc(when(r.at))}</td><td>${esc(r.proj || '—')}</td><td>${fmtTok(r.tok)}${r.open || reading ? ` <span class="tag" data-tip="${esc(tr('countingTip'))}">${esc(tr('counting'))}</span>` : ''}</td><td>${r.ms ? esc(fmtDur(r.ms)) : '—'}</td><td>${fmtUsd(r.usd)}</td></tr>`).join('')}
+  </tbody></table></div>` : '<span class="muted small">—</span>';
 }
 
 function modelsHtml(it) {

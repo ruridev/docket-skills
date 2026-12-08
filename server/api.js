@@ -9,7 +9,7 @@ import { diagnose, relations, handWorkflows, startupContext } from './checks.js'
 import { findFlows, draftSkill } from './flows.js';
 import { daysOf } from './usage.js';
 import { buildRuns, flatSteps } from './runs.js';
-import { buildLive } from './live.js';
+import { buildLive, openRuns } from './live.js';
 import { mapEdges } from './map.js';
 import { measure, reachedStep } from './measure.js';
 import { normalize, parse as parseWorkflow, render as renderWorkflow, preview as previewWorkflow, save as saveWorkflow, snapshotList as workflowSnapshots, snapshotRestore as restoreWorkflowSnapshot } from './workflow.js';
@@ -127,7 +127,7 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       const range = ['7d', '30d', '90d', 'all'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '30d';
       const prices = loadPrices(dataDir);
       const items = (last || rescan()).items;
-      const s = summarize({ totals: usage.totals, items, range, prices, dollars, skillUsage: readJson(claudeJson, {}).skillUsage });
+      const s = summarize({ totals: usage.totals, items, range, prices, dollars, skillUsage: readJson(claudeJson, {}).skillUsage, open: openRuns(usage.files) });
       return { status: 200, body: { ...s, progress: usage.progress, pricesAsOf: prices.asOf, priced: Object.keys(prices.models).length > 0 } };
     }
     if (parts[0] === 'flows' && parts.length === 1 && m === 'GET') {

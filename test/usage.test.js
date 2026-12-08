@@ -298,3 +298,40 @@ test('a task handed to an agent whose file never shows up is forgotten after two
   await ix.update();
   assert.deepEqual(Object.keys(ix.totals.spawn), ['now']);
 });
+
+test('a run you start holds every token up to your next prompt: skills it calls, their calls and subagents', async () => {
+  const claudeDir = tmpDir('claude');
+  const dataDir = tmpDir('data');
+  const dir = path.join(claudeDir, 'projects', '-tmp-work-shop');
+  const lines = (rs) => rs.map((r) => JSON.stringify(r)).join('\n') + '\n';
+  const spawn = (id, req) => ({ ...base, type: 'assistant', requestId: req, message: { model: 'm-1', usage: usage(1), content: [{ type: 'tool_use', id, name: 'Agent', input: { subagent_type: 'general-purpose', prompt: 'look' } }] } });
+  fs.mkdirSync(path.join(dir, 's1', 'subagents'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 's1.jsonl'), lines([
+    typed('ship it'),
+    skillCall('ship', 'r0'), toolResult(), baseDir('/k/ship'),
+    reply('r1', 2),
+    skillCall('review', 'r2'), toolResult(), baseDir('/k/review'), // its own response (1) goes to the run
+    reply('r3', 30),
+    spawn('toolu_A', 'r4'),
+    typed('thanks'),
+    reply('r5', 100), // after your next prompt: not the run's
+  ]));
+  fs.writeFileSync(path.join(dir, 's1', 'subagents', 'agent-a.jsonl'), lines([{ ...typed('look'), isSidechain: true }, { ...reply('x1', 400), isSidechain: true }, { ...spawn('toolu_F', 'x2'), isSidechain: true }]));
+  fs.writeFileSync(path.join(dir, 's1', 'subagents', 'agent-a.meta.json'), JSON.stringify({ toolUseId: 'toolu_A' }));
+  // A fork started by agent-a: listed before it, and its file starts with a copy of agent-a's responses
+  fs.writeFileSync(path.join(dir, 's1', 'subagents', 'agent-0.jsonl'), lines([{ ...typed('look'), isSidechain: true }, { ...reply('x1', 400), isSidechain: true }, { ...reply('f1', 5000, { timestamp: '2026-11-20T10:41:00.000Z' }), isSidechain: true }]));
+  fs.writeFileSync(path.join(dir, 's1', 'subagents', 'agent-0.meta.json'), JSON.stringify({ toolUseId: 'toolu_F', isFork: true, spawnDepth: 2 }));
+
+  const ix = new UsageIndex({ claudeDir, dataDir });
+  await ix.update();
+  const runs = Object.values(ix.totals.runs);
+  assert.equal(runs.length, 1); // review was called inside ship: not a run of its own
+  assert.equal(runs[0].k, 'dir:/k/ship');
+  assert.equal(runs[0].tok['m-1'].in, 2 + 1 + 30 + 1 + 400 + 1 + 5000);
+
+  const items = [{ id: 'ship', kind: 'skill', dir: '/k/ship', invoke: 'ship', source: 'user' }, { id: 'review', kind: 'skill', dir: '/k/review', invoke: 'review', source: 'user' }];
+  const prices = { models: { 'm-1': { in: 1e6, out: 0, cw5: 0, cw1: 0, cr: 0 } } };
+  const s = summarize({ totals: ix.totals, items, range: '7d', prices, dollars, today: '2026-11-20' });
+  assert.deepEqual(s.items.ship.runs.map((r) => [r.proj, r.tok, r.usd, r.ms, r.open]), [['shop', 5435 * 4, 5435, 41 * 60_000, false]]);
+  assert.deepEqual(s.items.review.runs, []);
+});

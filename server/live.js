@@ -1,5 +1,6 @@
 // What is running now: sessions that are inside a skill call (no prompt typed since the call) and
 // were written to recently, from the session history the usage index reads.
+import path from 'node:path';
 import { keyMatcher } from './usage.js';
 
 export const ACTIVE_MS = 2 * 60_000; // written to this recently: running
@@ -12,6 +13,21 @@ export const SHOW_MS = 30 * 60_000; // quiet for longer than this: not shown
  * assistant line was written (not the file's write time: the app appends records when archiving).
  * runs: from runs.js, to show a workflow's steps.
  */
+/**
+ * The runs (usage.js totals.runs ids) still being counted: no prompt typed in their session since,
+ * and the session written to in the last SHOW_MS. Subagent files are left out: they keep their run
+ * after you type.
+ */
+export function openRuns(files, now = Date.now()) {
+  const out = new Set();
+  for (const [file, st] of Object.entries(files || {})) {
+    if (!st.open?.run || file.includes(`${path.sep}subagents${path.sep}`)) continue;
+    const last = Date.parse(st.lastAt || '') || 0;
+    if (now - last <= SHOW_MS) out.add(st.open.run);
+  }
+  return out;
+}
+
 export function buildLive({ files, totals, items, runs = [], now = Date.now() }) {
   const match = keyMatcher(items);
   const bySid = new Map();

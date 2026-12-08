@@ -1,7 +1,8 @@
+import path from 'node:path';
 // Running now: sessions inside a skill call, written to recently; one entry per session.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLive, ACTIVE_MS, SHOW_MS } from '../server/live.js';
+import { buildLive, openRuns, ACTIVE_MS, SHOW_MS } from '../server/live.js';
 
 const NOW = Date.parse('2026-12-02T10:00:00Z');
 const at = (min) => new Date(NOW - min * 60_000).toISOString();
@@ -46,4 +47,15 @@ test('a session whose workflow run has finished is shown as finished, until a sk
   assert.equal(g.state, 'finished');
   totals.seqs.G.push({ k: 'dir:/s/fix', at: at(2) });
   assert.equal(buildLive({ files, totals, items, runs: [done], now: NOW })[0].state, 'active');
+});
+
+test('a run is still being counted while no prompt has been typed in its session and it was written to lately', () => {
+  const now = Date.parse('2026-11-20T10:30:00Z');
+  const files = {
+    '/p/s1.jsonl': { open: { run: 's1#a' }, lastAt: '2026-11-20T10:20:00Z' },
+    '/p/s2.jsonl': { open: { run: 's2#a' }, lastAt: '2026-11-20T09:00:00Z' }, // quiet too long
+    '/p/s3.jsonl': { open: null, lastAt: '2026-11-20T10:29:00Z' }, // a prompt typed since
+    [`/p/s3${path.sep}subagents${path.sep}agent-a.jsonl`]: { open: { run: 's3#a' }, lastAt: '2026-11-20T10:29:00Z' },
+  };
+  assert.deepEqual([...openRuns(files, now)], ['s1#a']);
 });

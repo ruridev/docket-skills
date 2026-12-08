@@ -45,9 +45,13 @@ const hasToolResult = (content) => Array.isArray(content) && content.some((b) =>
  *          folder: what Claude Code loads before anything else, plus the first prompt
  *   mcp:   { day: { key: { server: n } } }: MCP tool calls, under the call that held the stretch (or
  *          the agent, inside a subagent); "-" when no call held it
+ *   runs:  { "sessionId#at": { k: key, at, end, who, proj, tok: { model: tokens }, reqs } }: one per call
+ *          you started (h true), with every token up to your next prompt: the skills it calls and
+ *          their subagents included. end: its last response. reqs: the responses counted, dropped once
+ *          the run is two days old
  */
-export const TOTALS_VERSION = 10;
-function emptyTotals() { return { v: TOTALS_VERSION, days: {}, last: {}, seqs: {}, marks: {}, sess: {} }; }
+export const TOTALS_VERSION = 12;
+function emptyTotals() { return { v: TOTALS_VERSION, days: {}, last: {}, seqs: {}, marks: {}, sess: {}, runs: {} }; }
 // A progress line is a line of its own: a mention inside a sentence (explaining them, say) is not one
 const MARK_RE = /^[ \t]*\[docket-(step|round|verdict|done) ([^\]\n]{1,40})\][ \t]*$/gm;
 
@@ -136,7 +140,7 @@ export function feed(st, rec, totals) {
     settle(st, totals, st.pending.key);
   }
 
-  // A prompt you typed ends the stretch
+  // A prompt you typed ends the stretch (and the run)
   if (typed) { st.open = null; st.typed = true; st.reads = []; }
 
   // MCP tools (mcp__<server>__<tool>) used, by the call (settled above) or agent the stretch belongs to
@@ -163,6 +167,14 @@ export function feed(st, rec, totals) {
   }
 
   if (st.open) noteSpawns(totals, spawns, st.open);
+  // The run takes every response, the ones that call a skill too. A forked subagent's file starts
+  // with a copy of its parent's responses: their request ids are already in the run.
+  const run = rec.type === 'assistant' && msg.usage && st.open?.run && totals.runs?.[st.open.run];
+  if (run && !(req && (run.reqs ||= []).includes(req))) {
+    if (req) run.reqs.push(req);
+    addUsage(run.tok, msg);
+    if (rec.timestamp && !(rec.timestamp <= run.end)) run.end = rec.timestamp;
+  }
   if (event) {
     const day = dayOf(rec.timestamp);
     if (day) st.pending = { key: event, day, who: whoOf(rec.entrypoint), at: rec.timestamp, proj: rec.cwd ? path.basename(rec.cwd) : '', req, sid: rec.sessionId || '', h: !st.called || !!st.typed, spawns: st.open ? [] : spawns }; // the first call of a file has nothing before it
@@ -176,19 +188,23 @@ export function feed(st, rec, totals) {
     // One response is written as several lines that repeat the same usage
     if (req && st.open.reqs.includes(req)) return;
     if (req) { st.open.reqs.push(req); if (st.open.reqs.length > 50) st.open.reqs.shift(); }
-    const u = msg.usage;
-    const cc = u.cache_creation || {};
     const { w } = bucket(totals, st.open.day, st.open.key, st.open.who);
-    const t = (w.tok[msg.model || 'unknown'] ||= ZERO());
-    t.in += u.input_tokens || 0;
-    t.out += u.output_tokens || 0;
-    t.cr += u.cache_read_input_tokens || 0;
-    if (cc.ephemeral_5m_input_tokens != null || cc.ephemeral_1h_input_tokens != null) {
-      t.cw5 += cc.ephemeral_5m_input_tokens || 0;
-      t.cw1 += cc.ephemeral_1h_input_tokens || 0;
-    } else {
-      t.cw5 += u.cache_creation_input_tokens || 0;
-    }
+    addUsage(w.tok, msg);
+  }
+}
+
+function addUsage(tok, msg) {
+  const u = msg.usage;
+  const cc = u.cache_creation || {};
+  const t = (tok[msg.model || 'unknown'] ||= ZERO());
+  t.in += u.input_tokens || 0;
+  t.out += u.output_tokens || 0;
+  t.cr += u.cache_read_input_tokens || 0;
+  if (cc.ephemeral_5m_input_tokens != null || cc.ephemeral_1h_input_tokens != null) {
+    t.cw5 += cc.ephemeral_5m_input_tokens || 0;
+    t.cw1 += cc.ephemeral_1h_input_tokens || 0;
+  } else {
+    t.cw5 += u.cache_creation_input_tokens || 0;
   }
 }
 
@@ -228,13 +244,19 @@ function settle(st, totals, key) {
   if (p.proj) k.proj[p.proj] = (k.proj[p.proj] || 0) + 1;
   if (!totals.last[key] || totals.last[key].at < p.at) totals.last[key] = { at: p.at, who: p.who };
   if (p.sid) ((totals.seqs ||= {})[p.sid] ||= []).push({ k: key, at: p.at, h: p.h });
+  // A call you started begins a run; a call it makes stays in its run
+  let run = st.open?.run || null;
+  if (p.h && p.sid) {
+    run = `${p.sid}#${p.at}`;
+    (totals.runs ||= {})[run] = { k: key, at: p.at, who: p.who, proj: p.proj, tok: {} };
+  }
   // sid and at: which session is inside a call right now, since when (for the live view)
-  if (!st.open || !key.startsWith('agent:')) { st.open = { key, day: p.day, who: p.who, reqs: p.req ? [p.req] : [], sid: p.sid, at: p.at }; st.reads = []; }
+  if (!st.open || !key.startsWith('agent:')) { st.open = { key, day: p.day, who: p.who, reqs: p.req ? [p.req] : [], sid: p.sid, at: p.at, run }; st.reads = []; }
   noteSpawns(totals, p.spawns || [], st.open);
 }
 
 function noteSpawns(totals, spawns, open) {
-  for (const s of spawns) (totals.spawn ||= {})[s.id] = { key: open.key, day: open.day, who: open.who, sid: open.sid, at: open.at, agent: s.agent };
+  for (const s of spawns) (totals.spawn ||= {})[s.id] = { key: open.key, day: open.day, who: open.who, sid: open.sid, at: open.at, run: open.run, agent: s.agent };
 }
 
 const SUBAGENT = `${path.sep}subagents${path.sep}`;
@@ -336,7 +358,9 @@ export class UsageIndex {
   update() {
     if (this.run) return this.run;
     this.run = (async () => {
-      const files = listFiles(this.root);
+      // A subagent's file after the one that started it, which may be a subagent too
+      const depth = (f) => (!f.includes(SUBAGENT) ? 0 : this.files[f]?.adopted ? 1 : readJson(f.replace(/\.jsonl$/, '.meta.json'), {}).spawnDepth || 1);
+      const files = listFiles(this.root).map((f) => [f, depth(f)]).sort((a, b) => a[1] - b[1]).map(([f]) => f);
       this.progress = { running: true, done: 0, total: files.length, at: this.progress.at };
       let sinceSave = 0;
       for (const file of files) {
@@ -358,6 +382,7 @@ export class UsageIndex {
       // A task whose subagent file has not shown up in two days never will (or was deleted)
       const cutoff = dayOf(Date.now() - 2 * 86_400_000);
       for (const [id, s] of Object.entries(this.totals.spawn || {})) if (s.day < cutoff) delete this.totals.spawn[id];
+      for (const r of Object.values(this.totals.runs || {})) if (r.reqs && dayOf(r.at) < cutoff) delete r.reqs;
       this.save();
       this.progress = { running: false, done: files.length, total: files.length, at: new Date().toISOString() };
     })().finally(() => { this.run = null; });
@@ -435,7 +460,7 @@ export function keyMatcher(items) {
  * Numbers for the screen: per item and for the whole range.
  * skillUsage is Claude Code's own all-time count (~/.claude.json), shown next to ours.
  */
-export function summarize({ totals, items, range, prices, dollars, skillUsage = {}, today }) {
+export function summarize({ totals, items, range, prices, dollars, skillUsage = {}, today, open = new Set() }) {
   const days = daysOf(range, totals, today);
   const step = range === 'all' && days.length > 120 ? 7 : 1; // weekly bars for long histories
   const buckets = Math.ceil(days.length / step);
@@ -462,6 +487,18 @@ export function summarize({ totals, items, range, prices, dollars, skillUsage = 
       for (const [name, c] of Object.entries(k.proj || {})) p.proj[name] = (p.proj[name] || 0) + c;
     }
   });
+
+  // Runs you started in the range, newest first: the tokens of the whole run, the calls inside included.
+  // open: still being counted (see live.js openRuns)
+  const runs = {};
+  for (const [id, r] of Object.entries(totals.runs || {})) {
+    const day = dayOf(r.at);
+    const it = day >= days[0] && day <= days[days.length - 1] && match(r.k);
+    if (!it) continue;
+    const usd = Object.entries(r.tok).map(([model, t]) => dollars(prices, model, t));
+    (runs[it.id] ||= []).push({ at: r.at, ms: r.end ? Date.parse(r.end) - Date.parse(r.at) : 0, who: r.who, proj: r.proj, tok: Object.values(r.tok).reduce((a, t) => a + sumTok(t), 0), usd: usd.includes(null) ? null : usd.reduce((a, v) => a + v, 0), open: open.has(id) });
+  }
+  for (const list of Object.values(runs)) list.sort((a, b) => String(b.at).localeCompare(String(a.at))).splice(10);
 
   // Last use is all-time, from every key that maps to the item
   const last = {};
@@ -493,6 +530,7 @@ export function summarize({ totals, items, range, prices, dollars, skillUsage = 
       models, series: p?.series || null,
       proj: p ? Object.entries(p.proj).map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n).slice(0, 8) : [],
       last: last[it.id] || null, allTime: allTime[it.id] ?? null,
+      runs: runs[it.id] || [],
     };
     out[it.id] = row;
     if (it.enabled === false) continue;
@@ -502,12 +540,12 @@ export function summarize({ totals, items, range, prices, dollars, skillUsage = 
     if (it.kind === 'skill' && row.n === 0) sum.unused++;
   }
   // Hook runs in the range, per hook item
-  const runs = {};
-  for (const day of days) for (const [k, h] of Object.entries(totals.hooks?.[day] || {})) addTok((runs[k] ||= {}), h);
+  const hookRuns = {};
+  for (const day of days) for (const [k, h] of Object.entries(totals.hooks?.[day] || {})) addTok((hookRuns[k] ||= {}), h);
   const hooks = {};
   for (const it of items) {
     if (it.kind !== 'hook') continue;
-    const found = (it.runKeys || []).map((k) => runs[k]).filter(Boolean);
+    const found = (it.runKeys || []).map((k) => hookRuns[k]).filter(Boolean);
     if (!found.length) continue;
     const r = found.reduce((a, h) => addTok(a, h), {});
     hooks[it.id] = { ...r, n: r.ok + r.err + r.block + r.cancel };
