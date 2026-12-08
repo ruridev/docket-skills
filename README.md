@@ -4,6 +4,8 @@
 
 <p align="center">See the Claude Code setup on your PC, and how much of it you use.</p>
 
+<p align="center"><a href="https://github.com/ruridev/docket-skills/releases/latest"><img src="https://img.shields.io/github/v/release/ruridev/docket-skills" alt="Release"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/ruridev/docket-skills" alt="License: MIT"></a></p>
+
 docket-skills is a local web app that lists the [Claude Code](https://claude.com/claude-code) skills, agents, commands, hooks, MCP servers and instruction files on your PC in one place, and shows how often each one runs and what it costs, from your own session history.
 
 - **Inventory**: everything under `~/.claude`, your installed plugins, and the project folders you add.
