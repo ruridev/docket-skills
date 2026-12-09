@@ -95,7 +95,7 @@ function renderSettings() {
       </span>`).join('')}</span>
       <span class="hint">${esc(tr(label))}</span></button>`).join('');
   const langs = Object.entries(LANGS).map(([id, label]) => `<button type="button" class="radio${lang === id ? ' on' : ''}" role="radio" aria-checked="${lang === id}" data-lang-pick="${id}"><span class="ring"></span>${esc(label)}</button>`).join('');
-  const panes = [['theme', 'theme'], ['lang', 'language'], ['prices', 'prices'], ['restore', 'restore'], ['account', 'account']];
+  const panes = [['theme', 'theme'], ['lang', 'language'], ['prices', 'prices'], ['agentRuns', 'agentRuns'], ['restore', 'restore'], ['account', 'account']];
   $('#modal').innerHTML = `<div class="overlay" data-overlay><section class="dlg settings-dlg" role="dialog" aria-modal="true" aria-label="${esc(tr('settings'))}">
     <div class="dlg-head"><h2>${esc(tr('settings'))}</h2><span class="grow"></span>
       <button class="icon-btn" type="button" data-act="close" aria-label="${esc(tr('close'))}">${closeIcon}</button></div>
@@ -109,6 +109,8 @@ function renderSettings() {
         ? `<h3>${esc(tr('language'))}</h3><p>${esc(tr('langHelp'))}</p><div class="radios" role="radiogroup" aria-label="${esc(tr('language'))}">${langs}</div>`
         : pane === 'prices'
         ? pricesHtml()
+        : pane === 'agentRuns'
+        ? agentRunsHtml()
         : pane === 'restore'
         ? restoreHtml()
         : `<h3>${esc(tr('account'))}</h3><p>${esc(tr('signedInAs', { name: modal.user || '' }))}</p>
@@ -144,6 +146,26 @@ async function savePrices() {
   if (!r.ok) return toast(tr('errPrice'));
   toast(tr('saved'));
   loadUsage();
+}
+
+// Where the run records of OpenCode and Hermes are read from; empty is each agent's own place
+const RUN_FIELDS = [['opencodeRuns', 'opencode'], ['hermesRuns', 'hermes']];
+function agentRunsHtml() {
+  const a = modal.agentRuns;
+  if (!a) return `<h3>${esc(tr('agentRuns'))}</h3><p>${esc(tr('loading'))}</p>`;
+  return `<h3>${esc(tr('agentRuns'))}</h3><p>${esc(tr('agentRunsHelp'))}</p>
+    ${RUN_FIELDS.map(([k, agent]) => `<label class="field">${esc(tr('runsOf', { agent: tr(`ag_${agent}`) }))}<input type="text" class="mono" data-runs="${k}" value="${esc(a.value[k])}" placeholder="${esc(a.defaults[agent])}" spellcheck="false"></label>`).join('')}
+    <div><button class="btn btn-primary" type="button" data-act="saveAgentRuns">${esc(tr('save'))}</button></div>`;
+}
+
+async function saveAgentRuns() {
+  const body = Object.fromEntries(RUN_FIELDS.map(([k]) => [k, document.querySelector(`[data-runs="${k}"]`)?.value ?? modal.agentRuns.value[k]]));
+  const r = await api('/api/settings', { method: 'PUT', body });
+  if (!r.ok) return toast(tr('errPath'));
+  modal.agentRuns = r.data;
+  renderSettings();
+  toast(tr('saved'));
+  loadInventory();
 }
 
 function openSettings() {
@@ -185,7 +207,7 @@ const statOf = (it) => usage?.items?.[it.id] || null;
 function diagsOf(it) {
   const ds = (inv?.diags || []).filter((d) => d.id === it.id);
   const st = statOf(it);
-  if (it.kind === 'skill' && !isOff(it) && usage && !usage.progress?.running && st && st.n === 0) {
+  if (it.kind === 'skill' && it.source !== 'hermes' && !isOff(it) && usage && !usage.progress?.running && st && st.n === 0) {
     ds.push({ id: it.id, code: 'unused', level: 'info', args: { range: tr(`r_${ui.range}`), last: st.last ? fmtDay(st.last.at) : tr('never') } });
   }
   // A hook that failed or timed out in the chosen period
@@ -201,8 +223,12 @@ function groupsOf() {
   const plug = items.filter((i) => i.source === 'plugin');
   if (plug.length) groups.push({ key: 'plugin', label: tr('gPlugins'), items: plug });
   for (const p of inv.projects) groups.push({ key: `p:${p.path}`, label: tr('gProject', { name: items.find((i) => i.owner === p.path)?.ownerLabel || p.path.split(/[\\/]/).pop() }), items: items.filter((i) => i.owner === p.path) });
+  const hermes = items.filter((i) => i.source === 'hermes');
+  if (hermes.length) groups.push({ key: 'hermes', label: tr('ag_hermes'), items: hermes });
   return groups;
 }
+// The maps draw Claude Code's setup: Hermes skills are never called from it
+const claudeGroups = () => groupsOf().filter((g) => g.key !== 'hermes');
 
 function matches(it) {
   if (ui.kind !== 'all' && it.kind !== ui.kind) return false;
@@ -314,7 +340,7 @@ function eventDot(hooks) {
 function overviewRows(g) {
   const row = (sel, icon, label) => `<button class="row-btn${ui.sel === sel ? ' on' : ''}" type="button" data-sel="${esc(sel)}">${icon}<span class="nm">${esc(label)}</span></button>`;
   const agents = g.items.filter((i) => i.kind === 'agent').length;
-  return (g.key === 'plugin' ? '' : row(`ctx:${g.key}`, kindIcon('doc', ''), tr('ctxTitle')))
+  return (g.key === 'plugin' || g.key === 'hermes' ? '' : row(`ctx:${g.key}`, kindIcon('doc', ''), tr('ctxTitle')))
     + (agents ? row(`agents:${g.key}`, kindIcon('agent', ''), tr('agentsTitle', { n: fmtN(agents) })) : '');
 }
 const PAGE_SEL = /^(hook|ctx|agents):/;
@@ -359,7 +385,7 @@ const mapSwitch = () => `<div class="seg" role="group">${['conn', 'tiles'].map((
 function mapHtml() { return ui.mapMode === 'tiles' ? tilesHtml() : connHtml(); }
 function tilesHtml() {
   const used = (it) => ['skill', 'agent', 'command'].includes(it.kind) && matches(it);
-  const groups = groupsOf().map((g) => ({ g, items: g.items.filter(used).map((it) => ({ it, n: statOf(it)?.n || 0 })) })).filter((x) => x.items.length);
+  const groups = claudeGroups().map((g) => ({ g, items: g.items.filter(used).map((it) => ({ it, n: statOf(it)?.n || 0 })) })).filter((x) => x.items.length);
   const total = groups.reduce((a, x) => a + x.items.reduce((b, i) => b + i.n, 0), 0);
   // Unused items still get a small tile, so they can be seen (and picked)
   const floor = Math.max(1, total * 0.002);
@@ -407,7 +433,7 @@ let cmAnimated = false; // lines draw themselves in once, not on every refresh
 let cmSize = '';
 
 function connHtml() {
-  const groups = groupsOf();
+  const groups = claudeGroups();
   const pool = groups.flatMap((g) => g.items).filter((it) => !ui.mapOff.has(srcKey(it)) && matches(it));
   const lane = (k) => pool.filter((it) => it.kind === k && (!ui.mapIdle || k === 'doc' || callsOf(it) > 0));
   const max = Math.max(1, ...pool.filter((it) => it.kind !== 'doc').map(callsOf));
@@ -621,7 +647,7 @@ function fold(key, title, body) {
   return `<details class="fold" data-fold="${key}"${ui.folds.has(key) ? ' open' : ''}><summary>${esc(title)}</summary><div class="fold-body">${body}</div></details>`;
 }
 function itemHtml(it, where) {
-  const src = it.source === 'user' ? tr('srcUser') : it.source === 'plugin' ? tr('srcPlugin', { name: it.ownerLabel }) : tr('srcProject', { name: it.ownerLabel });
+  const src = it.source === 'user' ? tr('srcUser') : it.source === 'plugin' ? tr('srcPlugin', { name: it.ownerLabel }) : it.source === 'hermes' ? tr('ag_hermes') : tr('srcProject', { name: it.ownerLabel });
   const links = [it.real ? `→ ${it.real}` : '', it.alsoIn?.length ? tr('alsoIn', { names: it.alsoIn.join(', ') }) : ''].filter(Boolean).join('\n');
   let head = `<div class="d-head">
       <div class="d-title">
@@ -776,6 +802,9 @@ const fmtTok = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n 
 const fmtUsd = (v) => (v == null ? '—' : v >= 100 ? `$${Math.round(v).toLocaleString(lang)}` : `$${v.toFixed(2)}`);
 const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString(lang, { month: '2-digit', day: '2-digit' }) : '—');
 const whoLabel = (w) => tr(w === 'auto' ? 'who_auto' : 'who_human');
+// Who ran a use: OpenCode and Hermes by name, Claude Code as you or automated
+const runBy = (r) => (r.agent ? tr(`ag_${r.agent}`) : whoLabel(r.who));
+const AGENT_KEYS = ['claude', 'opencode', 'hermes'];
 
 function usageHtml(it) {
   if (!usage) return `<div class="empty-d">${esc(tr('noUsageYet'))}</div>`;
@@ -785,7 +814,10 @@ function usageHtml(it) {
   const max = Math.max(1, ...series.map((b) => b.h + b.a));
   // Big numbers; what used to be written under each one is its tooltip
   const big = (v, label, tip) => `<div class="big-n" data-tip="${esc(tip)}"><strong>${esc(v)}</strong><span>${esc(label)}</span></div>`;
-  const callsTip = [tr('humanAuto', { h: fmtN(u.human), a: fmtN(u.auto) }), `${tr('kAllTime')}: ${u.allTime == null ? '—' : fmtN(u.allTime)}`, `${tr('kLast')}: ${u.last ? `${fmtDay(u.last.at)} (${whoLabel(u.last.who)})` : tr('never')}`].join('\n');
+  // Calls per agent, one line each, when any other than Claude Code ran it
+  const agents = AGENT_KEYS.filter((a) => u.agents?.[a]);
+  const byAgent = agents.some((a) => a !== 'claude') ? agents.map((a) => `${tr(`ag_${a}`)}: ${fmtN(u.agents[a])}`) : [];
+  const callsTip = [tr('humanAuto', { h: fmtN(u.human), a: fmtN(u.auto) }), ...byAgent, `${tr('kAllTime')}: ${u.allTime == null ? '—' : fmtN(u.allTime)}`, `${tr('kLast')}: ${u.last ? `${fmtDay(u.last.at)} (${runBy(u.last)})` : tr('never')}`].join('\n');
   const costTip = usage.priced ? (u.unpriced ? tr('partlyPriced') : usage.pricesAsOf ? tr('priceAsOf', { d: usage.pricesAsOf }) : tr('estimate')) : tr('noPrices');
   const range = `${fmtDay(usage.first)} – ${fmtDay(usage.last)}`;
   return `<section class="usage-row">
@@ -813,8 +845,8 @@ function runTokHtml(it) {
   const runs = statOf(it)?.runs || [];
   const reading = !!usage?.progress?.running;
   const when = (iso) => new Date(iso).toLocaleString(lang, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-  return runs.length ? `<p class="small muted">${esc(tr('byRunHelp'))}</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(tr('runStart'))}</th><th>${esc(tr('project'))}</th><th>${esc(tr('kTokens'))}</th><th>${esc(tr('runTime'))}</th><th>${esc(tr('kCost'))}</th></tr></thead><tbody>
-    ${runs.map((r) => `<tr><td title="${esc(whoLabel(r.who))}">${esc(when(r.at))}</td><td>${esc(r.proj || '—')}</td><td>${fmtTok(r.tok)}${r.open || reading ? ` <span class="tag" data-tip="${esc(tr('countingTip'))}">${esc(tr('counting'))}</span>` : ''}</td><td>${r.ms ? esc(fmtDur(r.ms)) : '—'}</td><td>${fmtUsd(r.usd)}</td></tr>`).join('')}
+  return runs.length ? `<p class="small muted">${esc(tr('byRunHelp'))}</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(tr('runStart'))}</th><th>${esc(tr('agent'))}</th><th>${esc(tr('project'))}</th><th>${esc(tr('kTokens'))}</th><th>${esc(tr('runTime'))}</th><th>${esc(tr('kCost'))}</th></tr></thead><tbody>
+    ${runs.map((r) => `<tr><td>${esc(when(r.at))}</td><td>${esc(r.agent ? tr(`ag_${r.agent}`) : `${tr('ag_claude')} (${whoLabel(r.who)})`)}</td><td>${esc(r.proj || '—')}</td><td>${fmtTok(r.tok)}${r.open || reading ? ` <span class="tag" data-tip="${esc(tr('countingTip'))}">${esc(tr('counting'))}</span>` : ''}</td><td>${r.ms ? esc(fmtDur(r.ms)) : '—'}</td><td>${fmtUsd(r.usd)}</td></tr>`).join('')}
   </tbody></table></div>` : '<span class="muted small">—</span>';
 }
 
@@ -917,7 +949,7 @@ function flowHtml(f) {
 }
 
 // ---------- workflow editor ----------
-const skillRefs = () => [...new Set(inv.items.filter((i) => i.kind === 'skill' && !isOff(i)).map((i) => i.invoke))].sort();
+const skillRefs = () => [...new Set(inv.items.filter((i) => i.kind === 'skill' && i.source !== 'hermes' && !isOff(i)).map((i) => i.invoke))].sort();
 const agentRefs = () => [...new Set(inv.items.filter((i) => i.kind === 'agent' && !isOff(i)).map((i) => i.invoke))].sort();
 const newStep = (type) => (type === 'agent' ? { type, ref: agentRefs()[0] || '', note: '', produces: '' }
   : type === 'gate' ? { type, check: { by: 'human', ask: '' } }
@@ -1667,6 +1699,7 @@ document.addEventListener('click', async (e) => {
   if (d.pane && modal?.type === 'settings') {
     modal.pane = d.pane;
     if (d.pane === 'restore') loadRestore();
+    if (d.pane === 'agentRuns' && !modal.agentRuns) api('/api/settings').then((r) => { if (modal?.type === 'settings' && r.ok) { modal.agentRuns = r.data; renderSettings(); } });
     if (d.pane === 'prices' && !modal.prices) api('/api/prices').then((r) => { if (modal?.type === 'settings' && r.ok) { modal.prices = r.data; renderSettings(); } });
     return renderSettings();
   }
@@ -1682,6 +1715,7 @@ document.addEventListener('click', async (e) => {
     case 'close': return closeModal();
     case 'signOut': await api('/api/auth/logout', { method: 'POST' }); return location.reload();
     case 'savePrices': return savePrices();
+    case 'saveAgentRuns': return saveAgentRuns();
     case 'closePeek': return closePeek();
     case 'newWorkflow': return startWorkflow({ name: '', description: '', steps: [newStep('skill')] });
     case 'flowToWorkflow': {

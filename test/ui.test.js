@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { startServer, writeTree, ROOT } from './helpers.js';
+import { startServer, writeTree, tmpDir, ROOT } from './helpers.js';
 import { makeHome } from './fixtures.js';
 
 let s;
@@ -16,7 +16,13 @@ before(async () => {
   writeTree(h.claudeDir, { 'skills/evil/SKILL.md': '---\nname: evil\ndescription: <img src=x onerror=alert(1)>\n---\n<script>alert(1)</script>\n' });
   // A skill that calls two others: a workflow written by hand
   writeTree(h.claudeDir, { 'skills/ship/SKILL.md': '---\nname: ship\ndescription: Ship it.\n---\nRun /release-notes, then [create-pr](../create-pr/SKILL.md).\n' });
-  s = await startServer({ claudeDir: h.claudeDir, claudeJson: h.claudeJson });
+  // A Hermes skill and a run of it that an app recorded
+  const agentDir = tmpDir('agents');
+  writeTree(agentDir, {
+    'hermes/skills/study-notes/SKILL.md': '---\nname: study-notes\ndescription: <b>Notes</b>\n---\n',
+    'hermes/runs/notes-app/r.jsonl': `${JSON.stringify({ type: 'docket-run', v: 1, app: 'notes-app', agent: 'hermes', skills: ['study-notes'], model: 'local', prompt: 'p', startedAt: new Date().toISOString() })}\n`,
+  });
+  s = await startServer({ claudeDir: h.claudeDir, claudeJson: h.claudeJson, agentDir });
   await s.call('/api/projects', { method: 'POST', body: { path: h.project } });
 });
 after(() => s.stop());
@@ -261,6 +267,19 @@ test('every view renders, and text from files is escaped', async () => {
   assert.match(els.get('modal').innerHTML, /release-notes/);
   await t.openProjects();
   assert.match(els.get('modal').innerHTML, /shop/);
+  // A Hermes skill: its own group, and its runs say which agent ran them
+  await t.loadUsage();
+  t.ui.view = 'list';
+  t.ui.sel = t.inv.items.find((i) => i.source === 'hermes').id;
+  t.ui.folds.add('runTok');
+  t.renderSide();
+  assert.match(els.get('side').innerHTML, /data-group="hermes"/);
+  t.renderDetail();
+  assert.match(els.get('detail').innerHTML, /<td>Hermes<\/td><td>notes-app<\/td>/);
+  assert.ok(!els.get('detail').innerHTML.includes('<b>Notes</b>'));
   t.openSettings();
-  for (const pane of ['theme', 'lang', 'prices', 'restore', 'account']) { t.modal.pane = pane; t.modal.prices = { models: {} }; t.modal.restore = { skills: [], snapshots: [] }; t.renderSettings(); }
+  for (const pane of ['theme', 'lang', 'prices', 'agentRuns', 'restore', 'account']) { t.modal.pane = pane; t.modal.prices = { models: {} }; t.modal.restore = { skills: [], snapshots: [] }; t.modal.agentRuns = { value: { opencodeRuns: '"><x>', hermesRuns: '' }, defaults: { opencode: '/tmp/oc', hermes: '/tmp/h' } }; t.renderSettings(); }
+  t.modal.pane = 'agentRuns';
+  t.renderSettings();
+  assert.ok(!els.get('modal').innerHTML.includes('"><x>'), 'a folder setting is escaped');
 });
