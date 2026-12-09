@@ -122,8 +122,9 @@ export async function readRun(file, { agent: fallbackAgent, app: fallbackApp }) 
   return run;
 }
 
-/** Skills in a Hermes home: skills/<name>/SKILL.md or skills/<category>/<name>/SKILL.md. */
-export function hermesSkills(skillsDir) {
+const LABEL = { opencode: 'OpenCode', hermes: 'Hermes' };
+/** Skills in an agent's own skills folder: <name>/SKILL.md, or <category>/<name>/SKILL.md (Hermes). */
+export function agentSkills(skillsDir, agent) {
   const out = [];
   const readHead = (file) => { try { return fs.readFileSync(file, 'utf8').slice(0, 16 * 1024); } catch { return ''; } };
   const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort(); } catch { return []; } };
@@ -133,7 +134,7 @@ export function hermesSkills(skillsDir) {
     const fm = frontmatter(readHead(file));
     const name = path.basename(dir);
     out.push({
-      kind: 'skill', source: 'hermes', owner: 'hermes', ownerLabel: 'Hermes', enabled: true,
+      kind: 'skill', source: agent, owner: agent, ownerLabel: LABEL[agent], enabled: true,
       name, invoke: name, category, path: file, dir, description: fm?.description || '', fmName: fm ? fm.name || '' : null,
       id: idOf('skill', file, name),
     });

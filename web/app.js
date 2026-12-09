@@ -149,12 +149,13 @@ async function savePrices() {
 }
 
 // Where the run records of OpenCode and Hermes are read from; empty is each agent's own place
-const RUN_FIELDS = [['opencodeRuns', 'opencode'], ['hermesRuns', 'hermes']];
+const RUN_FIELDS = [['opencodeRuns', 'opencode', 'runsOf', 'opencode'], ['hermesRuns', 'hermes', 'runsOf', 'hermes'], ['opencodeSkills', 'opencode', 'skillsOf', 'opencodeSkills']];
+const agentOwn = (it) => it.source === 'opencode' || it.source === 'hermes';
 function agentRunsHtml() {
   const a = modal.agentRuns;
   if (!a) return `<h3>${esc(tr('agentRuns'))}</h3><p>${esc(tr('loading'))}</p>`;
   return `<h3>${esc(tr('agentRuns'))}</h3><p>${esc(tr('agentRunsHelp'))}</p>
-    ${RUN_FIELDS.map(([k, agent]) => `<label class="field">${esc(tr('runsOf', { agent: tr(`ag_${agent}`) }))}<input type="text" class="mono" data-runs="${k}" value="${esc(a.value[k])}" placeholder="${esc(a.defaults[agent])}" spellcheck="false"></label>`).join('')}
+    ${RUN_FIELDS.map(([k, agent, label, def]) => `<label class="field">${esc(tr(label, { agent: tr(`ag_${agent}`) }))}<input type="text" class="mono" data-runs="${k}" value="${esc(a.value[k])}" placeholder="${esc(a.defaults[def])}" spellcheck="false"></label>`).join('')}
     <div><button class="btn btn-primary" type="button" data-act="saveAgentRuns">${esc(tr('save'))}</button></div>`;
 }
 
@@ -207,7 +208,7 @@ const statOf = (it) => usage?.items?.[it.id] || null;
 function diagsOf(it) {
   const ds = (inv?.diags || []).filter((d) => d.id === it.id);
   const st = statOf(it);
-  if (it.kind === 'skill' && it.source !== 'hermes' && !isOff(it) && usage && !usage.progress?.running && st && st.n === 0) {
+  if (it.kind === 'skill' && !agentOwn(it) && !isOff(it) && usage && !usage.progress?.running && st && st.n === 0) {
     ds.push({ id: it.id, code: 'unused', level: 'info', args: { range: tr(`r_${ui.range}`), last: st.last ? fmtDay(st.last.at) : tr('never') } });
   }
   // A hook that failed or timed out in the chosen period
@@ -223,12 +224,14 @@ function groupsOf() {
   const plug = items.filter((i) => i.source === 'plugin');
   if (plug.length) groups.push({ key: 'plugin', label: tr('gPlugins'), items: plug });
   for (const p of inv.projects) groups.push({ key: `p:${p.path}`, label: tr('gProject', { name: items.find((i) => i.owner === p.path)?.ownerLabel || p.path.split(/[\\/]/).pop() }), items: items.filter((i) => i.owner === p.path) });
-  const hermes = items.filter((i) => i.source === 'hermes');
-  if (hermes.length) groups.push({ key: 'hermes', label: tr('ag_hermes'), items: hermes });
+  for (const agent of ['opencode', 'hermes']) {
+    const own = items.filter((i) => i.source === agent);
+    if (own.length) groups.push({ key: agent, label: tr(`ag_${agent}`), items: own });
+  }
   return groups;
 }
-// The maps draw Claude Code's setup: Hermes skills are never called from it
-const claudeGroups = () => groupsOf().filter((g) => g.key !== 'hermes');
+// The maps draw Claude Code's setup: an agent's own skills are never called from it
+const claudeGroups = () => groupsOf().filter((g) => g.key !== 'opencode' && g.key !== 'hermes');
 
 function matches(it) {
   if (ui.kind !== 'all' && it.kind !== ui.kind) return false;
@@ -340,7 +343,7 @@ function eventDot(hooks) {
 function overviewRows(g) {
   const row = (sel, icon, label) => `<button class="row-btn${ui.sel === sel ? ' on' : ''}" type="button" data-sel="${esc(sel)}">${icon}<span class="nm">${esc(label)}</span></button>`;
   const agents = g.items.filter((i) => i.kind === 'agent').length;
-  return (g.key === 'plugin' || g.key === 'hermes' ? '' : row(`ctx:${g.key}`, kindIcon('doc', ''), tr('ctxTitle')))
+  return (['plugin', 'opencode', 'hermes'].includes(g.key) ? '' : row(`ctx:${g.key}`, kindIcon('doc', ''), tr('ctxTitle')))
     + (agents ? row(`agents:${g.key}`, kindIcon('agent', ''), tr('agentsTitle', { n: fmtN(agents) })) : '');
 }
 const PAGE_SEL = /^(hook|ctx|agents):/;
@@ -647,7 +650,7 @@ function fold(key, title, body) {
   return `<details class="fold" data-fold="${key}"${ui.folds.has(key) ? ' open' : ''}><summary>${esc(title)}</summary><div class="fold-body">${body}</div></details>`;
 }
 function itemHtml(it, where) {
-  const src = it.source === 'user' ? tr('srcUser') : it.source === 'plugin' ? tr('srcPlugin', { name: it.ownerLabel }) : it.source === 'hermes' ? tr('ag_hermes') : tr('srcProject', { name: it.ownerLabel });
+  const src = it.source === 'user' ? tr('srcUser') : it.source === 'plugin' ? tr('srcPlugin', { name: it.ownerLabel }) : agentOwn(it) ? tr(`ag_${it.source}`) : tr('srcProject', { name: it.ownerLabel });
   const links = [it.real ? `→ ${it.real}` : '', it.alsoIn?.length ? tr('alsoIn', { names: it.alsoIn.join(', ') }) : ''].filter(Boolean).join('\n');
   let head = `<div class="d-head">
       <div class="d-title">
@@ -949,7 +952,7 @@ function flowHtml(f) {
 }
 
 // ---------- workflow editor ----------
-const skillRefs = () => [...new Set(inv.items.filter((i) => i.kind === 'skill' && i.source !== 'hermes' && !isOff(i)).map((i) => i.invoke))].sort();
+const skillRefs = () => [...new Set(inv.items.filter((i) => i.kind === 'skill' && !agentOwn(i) && !isOff(i)).map((i) => i.invoke))].sort();
 const agentRefs = () => [...new Set(inv.items.filter((i) => i.kind === 'agent' && !isOff(i)).map((i) => i.invoke))].sort();
 const newStep = (type) => (type === 'agent' ? { type, ref: agentRefs()[0] || '', note: '', produces: '' }
   : type === 'gate' ? { type, check: { by: 'human', ask: '' } }

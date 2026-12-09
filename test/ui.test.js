@@ -19,6 +19,7 @@ before(async () => {
   // A Hermes skill and a run of it that an app recorded
   const agentDir = tmpDir('agents');
   writeTree(agentDir, {
+    'opencode/skills/brief/SKILL.md': '---\nname: brief\ndescription: Brief.\n---\n',
     'hermes/skills/study-notes/SKILL.md': '---\nname: study-notes\ndescription: <b>Notes</b>\n---\n',
     'hermes/runs/notes-app/r.jsonl': `${JSON.stringify({ type: 'docket-run', v: 1, app: 'notes-app', agent: 'hermes', skills: ['study-notes'], model: 'local', prompt: 'p', startedAt: new Date().toISOString() })}\n`,
   });
@@ -274,6 +275,7 @@ test('every view renders, and text from files is escaped', async () => {
   t.ui.folds.add('runTok');
   t.renderSide();
   assert.match(els.get('side').innerHTML, /data-group="hermes"/);
+  assert.match(els.get('side').innerHTML, /data-group="opencode"/);
   t.renderDetail();
   assert.match(els.get('detail').innerHTML, /<td>Hermes<\/td><td>notes-app<\/td>/);
   assert.ok(!els.get('detail').innerHTML.includes('<b>Notes</b>'));

@@ -22,7 +22,12 @@ export function hermesHome(env = process.env, platform = process.platform, home 
   if (platform === 'win32' && env.LOCALAPPDATA) return path.join(env.LOCALAPPDATA, 'hermes');
   return path.join(home, '.hermes');
 }
+// OpenCode's own skills folder: $XDG_CONFIG_HOME/opencode/skills, else ~/.config/opencode/skills
+export function opencodeSkills(env = process.env, home = os.homedir()) {
+  return path.join(env.XDG_CONFIG_HOME ? path.resolve(env.XDG_CONFIG_HOME) : path.join(home, '.config'), 'opencode', 'skills');
+}
 export const AGENT_RUNS = {
   opencode: path.resolve(process.env.DOCKET_SKILLS_OPENCODE_RUNS || path.join(os.homedir(), '.local', 'share', 'opencode', 'runs')),
   hermes: path.resolve(process.env.DOCKET_SKILLS_HERMES_RUNS || path.join(hermesHome(), 'runs')),
+  opencodeSkills: path.resolve(process.env.DOCKET_SKILLS_OPENCODE_SKILLS || opencodeSkills()),
 };

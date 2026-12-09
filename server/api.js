@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR, AGENT_RUNS } from './paths.js';
 import { Projects, Settings, readJson } from './store.js';
-import { AgentRuns, hermesSkills } from './agentruns.js';
+import { AgentRuns, agentSkills } from './agentruns.js';
 import { scan, bodyOf } from './scan.js';
 import { UsageIndex, summarize } from './usage.js';
 import { diagnose, relations, handWorkflows, startupContext } from './checks.js';
@@ -88,10 +88,14 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       if (mine.length >= 10 && mine.filter(reachedStep).length < mine.length * 0.05) hand.delete(id);
     }
     for (const it of r.items) if (hand.has(it.id)) it.handWorkflow = true;
-    // Hermes skills sit next to its runs folder, in the Hermes home. They are listed and counted, but
-    // are not part of Claude Code's setup: the checks, maps and workflows leave them out.
-    const hermes = hermesSkills(path.join(path.dirname(roots().hermes), 'skills'));
-    last = { ...r, hermes, diags: diagnose(r.items, r.plugins), refs: relations(r.items), hand, at: new Date().toISOString() };
+    // The agents' own skills: OpenCode's skills folder, and Hermes' next to its runs folder, in the
+    // Hermes home. They are listed and counted, but are not part of Claude Code's setup: the checks,
+    // maps and workflows leave them out.
+    const agents = [
+      ...agentSkills(settings.value.opencodeSkills || agentRoots.opencodeSkills, 'opencode'),
+      ...agentSkills(path.join(path.dirname(roots().hermes), 'skills'), 'hermes'),
+    ];
+    last = { ...r, agents, diags: diagnose(r.items, r.plugins), refs: relations(r.items), hand, at: new Date().toISOString() };
     return last;
   };
   // A workflow written by hand, in the shape runs.js and measure.js read: its steps as its text names them
@@ -99,7 +103,7 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
     const h = it?.handWorkflow && (last || rescan()).hand.get(it.id);
     return h ? { name: it.name, description: it.description || '', hand: true, pick: h.pick, steps: h.steps.map((x) => ({ type: x.kind, ref: x.ref })) } : null;
   };
-  const all = (l) => [...l.items, ...l.hermes];
+  const all = (l) => [...l.items, ...l.agents];
   const find = (id) => all(last || rescan()).find((i) => i.id === id) || all(rescan()).find((i) => i.id === id);
 
   return async function api(req, url) {

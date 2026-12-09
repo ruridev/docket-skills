@@ -33,7 +33,7 @@ export async function startServer({ claudeDir, claudeJson, dataDir = tmpDir('dat
     cwd: ROOT,
     env: { ...process.env, DOCKET_SKILLS_DATA: dataDir, DOCKET_SKILLS_CLAUDE_DIR: claudeDir, DOCKET_SKILLS_CLAUDE_JSON: claudeJson,
       // Never this PC's own OpenCode and Hermes records
-      DOCKET_SKILLS_OPENCODE_RUNS: path.join(agentDir, 'opencode', 'runs'), DOCKET_SKILLS_HERMES_RUNS: path.join(agentDir, 'hermes', 'runs') },
+      DOCKET_SKILLS_OPENCODE_RUNS: path.join(agentDir, 'opencode', 'runs'), DOCKET_SKILLS_HERMES_RUNS: path.join(agentDir, 'hermes', 'runs'), DOCKET_SKILLS_OPENCODE_SKILLS: path.join(agentDir, 'opencode', 'skills') },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let out = '';

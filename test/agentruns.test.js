@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { readRun, hermesSkills, AgentRuns } from '../server/agentruns.js';
-import { hermesHome } from '../server/paths.js';
+import { readRun, agentSkills, AgentRuns } from '../server/agentruns.js';
+import { hermesHome, opencodeSkills } from '../server/paths.js';
 import { summarize, feed } from '../server/usage.js';
 import { scan } from '../server/scan.js';
 import { dollars } from '../server/price.js';
@@ -67,10 +67,18 @@ test('Hermes skills: <name>/SKILL.md and <category>/<name>/SKILL.md, hidden fold
     'software-development/plan/SKILL.md': '---\nname: plan\ndescription: Plans.\n---\n',
     '.archive/old/SKILL.md': '---\nname: old\n---\n',
   });
-  const s = hermesSkills(dir);
+  const s = agentSkills(dir, 'hermes');
   assert.deepEqual(s.map((i) => [i.name, i.category, i.source]), [['plan', 'software-development', 'hermes'], ['study-notes', '', 'hermes']]);
   assert.equal(s[1].description, 'Notes.');
-  assert.deepEqual(hermesSkills(path.join(dir, 'missing')), []);
+  assert.deepEqual(agentSkills(path.join(dir, 'missing'), 'hermes'), []);
+});
+
+test('OpenCode skills: under XDG_CONFIG_HOME, else ~/.config; listed as OpenCode', () => {
+  assert.equal(opencodeSkills({ XDG_CONFIG_HOME: '/tmp/cfg' }, '/home/a'), path.join(path.resolve('/tmp/cfg'), 'opencode', 'skills'));
+  assert.equal(opencodeSkills({}, '/home/a'), path.join('/home/a', '.config', 'opencode', 'skills'));
+  const dir = tmpDir('oc-skills');
+  writeTree(dir, { 'brief/SKILL.md': '---\nname: brief\ndescription: Brief.\n---\n' });
+  assert.deepEqual(agentSkills(dir, 'opencode').map((i) => [i.name, i.source, i.ownerLabel]), [['brief', 'opencode', 'OpenCode']]);
 });
 
 test('Hermes home: HERMES_HOME, else LOCALAPPDATA on Windows, else ~/.hermes', () => {
@@ -105,11 +113,14 @@ test('runs count as automated calls of the skill each agent would load, with the
   const { items } = scan({ claudeDir: h.claudeDir, claudeJson: h.claudeJson, projects: [] });
   const dir = tmpDir('hermes-skills');
   writeTree(dir, { 'release-notes/SKILL.md': '---\nname: release-notes\ndescription: Hermes copy.\n---\n' });
-  const all = [...items, ...hermesSkills(dir)];
+  const ocDir = tmpDir('oc-skills');
+  writeTree(ocDir, { 'release-notes/SKILL.md': '---\nname: release-notes\ndescription: OpenCode copy.\n---\n', 'only-oc/SKILL.md': '---\nname: only-oc\n---\n' });
+  const all = [...items, ...agentSkills(dir, 'hermes'), ...agentSkills(ocDir, 'opencode')];
   const id = (pred) => all.find(pred).id;
   const userNotes = id((i) => i.source === 'user' && i.name === 'release-notes');
   const hermesNotes = id((i) => i.source === 'hermes');
   const tidy = id((i) => i.invoke === 'tidy:tidy-up');
+  const ocNotes = id((i) => i.source === 'opencode' && i.name === 'release-notes');
   const tok = { in: 10, out: 1, cw5: 0, cw1: 0, cr: 0 };
   const agentRuns = [
     { agent: 'opencode', app: 'a', at: '2026-11-20T10:00:00.000Z', end: '2026-11-20T10:01:00.000Z', skills: ['release-notes', 'tidy-up'], model: 'm', tok },
@@ -126,11 +137,13 @@ test('runs count as automated calls of the skill each agent would load, with the
   feed(st, { ...base, type: 'user', message: { content: 'next' } }, totals);
   const sum = summarize({ totals, items: all, range: '30d', prices: { models: {} }, dollars, today: '2026-11-25', agentRuns });
   const u = sum.items[userNotes];
-  assert.deepEqual(u.agents, { claude: 1, opencode: 1 }, 'OpenCode reads ~/.claude/skills');
-  assert.equal(u.auto, 1);
-  assert.equal(u.tok, 11, "the run's tokens go to its first skill");
-  assert.deepEqual(u.proj.map((p) => p.name).sort(), ['a', 'w']);
-  assert.deepEqual(u.runs.map((r) => r.agent || 'claude'), ['claude', 'opencode'], 'newest first');
+  assert.deepEqual(u.agents, { claude: 1 }, "Claude Code's call; OpenCode loads its own copy first");
+  const oc = sum.items[ocNotes];
+  assert.deepEqual(oc.agents, { opencode: 1 });
+  assert.equal(oc.tok, 11, "the run's tokens go to its first skill");
+  assert.deepEqual(oc.proj.map((p) => p.name), ['a']);
+  assert.deepEqual(oc.runs.map((r) => r.agent), ['opencode']);
+  assert.deepEqual(u.runs.map((r) => r.agent || 'claude'), ['claude']);
   assert.deepEqual(sum.items[hermesNotes].agents, { hermes: 1 }, 'Hermes loads its own skill first');
   assert.equal(sum.items[hermesNotes].last.agent, 'hermes');
   assert.deepEqual(sum.items[tidy].agents, { opencode: 1 }, "a plugin's skill copied for the run matches by its own name");
@@ -169,7 +182,8 @@ test('the server lists Hermes skills, counts the runs, and keeps the folders in 
     assert.deepEqual(u.data.items[notes.id].agents, { hermes: 1 });
 
     const g = await s.call('/api/settings');
-    assert.deepEqual(g.data.value, { opencodeRuns: '', hermesRuns: '' });
+    assert.deepEqual(g.data.value, { opencodeRuns: '', hermesRuns: '', opencodeSkills: '' });
+    assert.equal(g.data.defaults.opencodeSkills, path.join(agentDir, 'opencode', 'skills'));
     assert.equal(g.data.defaults.hermes, path.join(agentDir, 'hermes', 'runs'));
     assert.equal((await s.call('/api/settings', { method: 'PUT', body: { opencodeRuns: 'relative/runs' } })).status, 400);
     const p = await s.call('/api/settings', { method: 'PUT', body: { opencodeRuns: path.join(agentDir, 'elsewhere', 'runs') } });
@@ -177,5 +191,13 @@ test('the server lists Hermes skills, counts the runs, and keeps the folders in 
     const notesUser = inv.data.items.find((i) => i.source === 'user' && i.name === 'release-notes');
     const u2 = await s.call('/api/usage?range=all');
     assert.equal(u2.data.items[notesUser.id].agents.opencode, 1, 'runs in the folder set in Settings count');
+    // An OpenCode skills folder set in Settings: its skill is listed and takes the OpenCode run
+    writeTree(agentDir, { 'oc-skills/release-notes/SKILL.md': '---\nname: release-notes\ndescription: Copy.\n---\n' });
+    assert.equal((await s.call('/api/settings', { method: 'PUT', body: { opencodeSkills: path.join(agentDir, 'oc-skills') } })).status, 200);
+    const oc = (await s.call('/api/inventory')).data.items.find((i) => i.source === 'opencode');
+    assert.equal(oc.name, 'release-notes');
+    const u3 = await s.call('/api/usage?range=all');
+    assert.deepEqual(u3.data.items[oc.id].agents, { opencode: 1 });
+    assert.equal(u3.data.items[notesUser.id].agents.opencode, undefined);
   } finally { s.stop(); }
 });

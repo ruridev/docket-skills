@@ -427,8 +427,11 @@ export function daysOf(range, totals, today = dayOf(Date.now())) {
  * skill:<name> and cmd:<name> go by the
  * name the item is called with, preferring your own over a project's over a plugin's.
  */
+// Skills only OpenCode or Hermes load, from their own folders
+export const AGENT_SOURCES = new Set(['opencode', 'hermes']);
+
 export function keyMatcher(all) {
-  const items = all.filter((i) => i.source !== 'hermes'); // Claude Code never loads Hermes skills
+  const items = all.filter((i) => !AGENT_SOURCES.has(i.source)); // Claude Code never loads an agent's own skills
   const byDir = new Map();
   for (const it of items) {
     if (it.kind !== 'skill' || !it.dir) continue;
@@ -458,13 +461,13 @@ export function keyMatcher(all) {
 }
 
 /**
- * The skill a run of OpenCode or Hermes used, by the name its record gives. Hermes loads its own
- * skills first; OpenCode reads ~/.claude/skills and project skills. An app may have copied a plugin's
+ * The skill a run of OpenCode or Hermes used, by the name its record gives. Each agent loads its own
+ * skills first; OpenCode also reads ~/.claude/skills and project skills. An app may have copied a plugin's
  * skill for the run, so a plugin skill matches by its own name too, and plugin:name by its full name.
  */
 export function agentMatcher(items) {
   const skills = items.filter((i) => i.kind === 'skill');
-  const order = { hermes: { hermes: 0, user: 1, project: 2, plugin: 3 }, opencode: { user: 0, project: 1, plugin: 2, hermes: 3 } };
+  const order = { hermes: { hermes: 0, user: 1, project: 2, plugin: 3, opencode: 4 }, opencode: { opencode: 0, user: 1, project: 2, plugin: 3, hermes: 4 } };
   const cache = new Map();
   return (agent, name) => {
     const key = `${agent} ${name}`;
@@ -562,7 +565,7 @@ export function summarize({ totals, items, range, prices, dollars, skillUsage = 
   const rank = { user: 0, project: 1, plugin: 2 };
   const allTime = {};
   for (const [name, v] of Object.entries(skillUsage || {})) {
-    const it = items.filter((i) => i.kind === 'skill' && i.source !== 'hermes' && (i.invoke === name || i.name === name)).sort((a, b) => rank[a.source] - rank[b.source])[0];
+    const it = items.filter((i) => i.kind === 'skill' && !AGENT_SOURCES.has(i.source) && (i.invoke === name || i.name === name)).sort((a, b) => rank[a.source] - rank[b.source])[0];
     if (it && Number.isFinite(v?.usageCount)) allTime[it.id] = v.usageCount;
   }
 
@@ -588,7 +591,7 @@ export function summarize({ totals, items, range, prices, dollars, skillUsage = 
     sum.calls += row.n; sum.human += row.human; sum.auto += row.auto; sum.tok += row.tok;
     if (row.usd != null) sum.usd += row.usd;
     if (row.unpriced) sum.unpriced = true;
-    if (it.kind === 'skill' && it.source !== 'hermes' && row.n === 0) sum.unused++;
+    if (it.kind === 'skill' && !AGENT_SOURCES.has(it.source) && row.n === 0) sum.unused++;
   }
   // Hook runs in the range, per hook item
   const hookRuns = {};

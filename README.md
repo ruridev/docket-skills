@@ -11,7 +11,7 @@ docket-skills is a local web app that lists the [Claude Code](https://claude.com
 - **Inventory**: everything under `~/.claude`, your installed plugins, and the project folders you add.
 - **Connection map**: what calls what, from commands and skills to agents and MCP servers, drawn from your session history, with the sessions running right now.
 - **Usage**: calls, tokens and an estimated cost per skill and command, split into your own sessions and automated `claude -p` runs.
-- **OpenCode and Hermes Agent**: the runs apps keep a record of in each agent's folder count too, with the agent shown per run. Hermes skills are listed in a group of their own.
+- **OpenCode and Hermes Agent**: the runs apps keep a record of in each agent's folder count too, with the agent shown per run. OpenCode and Hermes skills are listed in groups of their own.
 - **Workflows**: skills you keep calling in the same order, made into one workflow skill, and each run followed step by step. docket-skills never starts Claude: you run skills in Claude Code as usual.
 - **Checks**: broken `@` imports, skills that share a name or say the same thing, CLAUDE.md and AGENTS.md that repeat each other, missing hook scripts, unused skills.
 - **Switch off**: move a skill out of the way, or turn a plugin off, and undo it later.
