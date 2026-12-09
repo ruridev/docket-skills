@@ -14,3 +14,15 @@ export function portFromArgs(argv = process.argv) {
   const v = Number(arg ? arg.slice(7) : process.env.DOCKET_SKILLS_PORT || 4610);
   return Number.isInteger(v) && v > 0 && v < 65536 ? v : 4610;
 }
+
+// Where OpenCode and Hermes Agent keep run records (Settings can point elsewhere). Hermes finds its
+// home the same way: HERMES_HOME, else %LOCALAPPDATA%\hermes on Windows, else ~/.hermes.
+export function hermesHome(env = process.env, platform = process.platform, home = os.homedir()) {
+  if (env.HERMES_HOME) return path.resolve(env.HERMES_HOME);
+  if (platform === 'win32' && env.LOCALAPPDATA) return path.join(env.LOCALAPPDATA, 'hermes');
+  return path.join(home, '.hermes');
+}
+export const AGENT_RUNS = {
+  opencode: path.resolve(process.env.DOCKET_SKILLS_OPENCODE_RUNS || path.join(os.homedir(), '.local', 'share', 'opencode', 'runs')),
+  hermes: path.resolve(process.env.DOCKET_SKILLS_HERMES_RUNS || path.join(hermesHome(), 'runs')),
+};

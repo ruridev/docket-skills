@@ -27,11 +27,13 @@ export function writeTree(dir, files) {
 }
 
 /** Starts the server; returns { base, call, stop, dataDir }. call() is signed in. */
-export async function startServer({ claudeDir, claudeJson, dataDir = tmpDir('data') }) {
+export async function startServer({ claudeDir, claudeJson, dataDir = tmpDir('data'), agentDir = tmpDir('agents') }) {
   const port = await freePort();
   const proc = spawn(process.execPath, ['server/index.js', `--port=${port}`], {
     cwd: ROOT,
-    env: { ...process.env, DOCKET_SKILLS_DATA: dataDir, DOCKET_SKILLS_CLAUDE_DIR: claudeDir, DOCKET_SKILLS_CLAUDE_JSON: claudeJson },
+    env: { ...process.env, DOCKET_SKILLS_DATA: dataDir, DOCKET_SKILLS_CLAUDE_DIR: claudeDir, DOCKET_SKILLS_CLAUDE_JSON: claudeJson,
+      // Never this PC's own OpenCode and Hermes records
+      DOCKET_SKILLS_OPENCODE_RUNS: path.join(agentDir, 'opencode', 'runs'), DOCKET_SKILLS_HERMES_RUNS: path.join(agentDir, 'hermes', 'runs') },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let out = '';
@@ -58,5 +60,5 @@ export async function startServer({ claudeDir, claudeJson, dataDir = tmpDir('dat
     return { status: r.status, data };
   }
 
-  return { base, call, cookie, token, dataDir, output: () => out, stop: () => proc.kill() };
+  return { base, call, cookie, token, dataDir, agentDir, output: () => out, stop: () => proc.kill() };
 }

@@ -45,3 +45,29 @@ export class Projects {
     return true;
   }
 }
+
+/** Folders to read the run records of OpenCode and Hermes from (data/settings.json); '' is the default. */
+export class Settings {
+  constructor(dataDir) {
+    this.file = path.join(dataDir, 'settings.json');
+    const saved = readJson(this.file, {});
+    this.value = { opencodeRuns: '', hermesRuns: '' };
+    for (const k of Object.keys(this.value)) if (typeof saved[k] === 'string') this.value[k] = saved[k];
+  }
+
+  get() { return { ...this.value }; }
+
+  /** Sets the keys given. Each is '' or an absolute path. Returns { value } or { error }. */
+  set(patch) {
+    const next = { ...this.value };
+    for (const k of Object.keys(next)) {
+      if (patch?.[k] === undefined) continue;
+      const v = String(patch[k] ?? '').trim();
+      if (v && (!path.isAbsolute(v) || v.length > 1000 || v.includes('\0'))) return { error: 'path' };
+      next[k] = v ? path.resolve(v) : '';
+    }
+    this.value = next;
+    writeJson(this.file, next);
+    return { value: this.get() };
+  }
+}

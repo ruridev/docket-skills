@@ -1,8 +1,9 @@
 // The signed-in API. index.js has already checked the Host, Origin, header and session.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR } from './paths.js';
-import { Projects, readJson } from './store.js';
+import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR, AGENT_RUNS } from './paths.js';
+import { Projects, Settings, readJson } from './store.js';
+import { AgentRuns, hermesSkills } from './agentruns.js';
 import { scan, bodyOf } from './scan.js';
 import { UsageIndex, summarize } from './usage.js';
 import { diagnose, relations, handWorkflows, startupContext } from './checks.js';
@@ -59,8 +60,13 @@ export function projectCandidates({ claudeDir, claudeJson, registered }) {
   return { candidates: out, worktrees };
 }
 
-export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUDE_JSON, dataDir = DATA_DIR } = {}) {
+export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUDE_JSON, dataDir = DATA_DIR, agentRoots = AGENT_RUNS } = {}) {
   const projects = new Projects(dataDir);
+  const settings = new Settings(dataDir);
+  // The runs folders of OpenCode and Hermes: the setting, or each agent's own place
+  const roots = () => ({ opencode: settings.value.opencodeRuns || agentRoots.opencode, hermes: settings.value.hermesRuns || agentRoots.hermes });
+  const agentRuns = new AgentRuns({ dataDir, roots });
+  agentRuns.update();
   let last = null; // the latest scan, for looking items up by id
   const usage = new UsageIndex({ claudeDir, dataDir });
   usage.update(); // the first read of the session history starts with the server
@@ -82,7 +88,10 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       if (mine.length >= 10 && mine.filter(reachedStep).length < mine.length * 0.05) hand.delete(id);
     }
     for (const it of r.items) if (hand.has(it.id)) it.handWorkflow = true;
-    last = { ...r, diags: diagnose(r.items, r.plugins), refs: relations(r.items), hand, at: new Date().toISOString() };
+    // Hermes skills sit next to its runs folder, in the Hermes home. They are listed and counted, but
+    // are not part of Claude Code's setup: the checks, maps and workflows leave them out.
+    const hermes = hermesSkills(path.join(path.dirname(roots().hermes), 'skills'));
+    last = { ...r, hermes, diags: diagnose(r.items, r.plugins), refs: relations(r.items), hand, at: new Date().toISOString() };
     return last;
   };
   // A workflow written by hand, in the shape runs.js and measure.js read: its steps as its text names them
@@ -90,7 +99,8 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
     const h = it?.handWorkflow && (last || rescan()).hand.get(it.id);
     return h ? { name: it.name, description: it.description || '', hand: true, pick: h.pick, steps: h.steps.map((x) => ({ type: x.kind, ref: x.ref })) } : null;
   };
-  const find = (id) => (last || rescan()).items.find((i) => i.id === id) || rescan().items.find((i) => i.id === id);
+  const all = (l) => [...l.items, ...l.hermes];
+  const find = (id) => all(last || rescan()).find((i) => i.id === id) || all(rescan()).find((i) => i.id === id);
 
   return async function api(req, url) {
     const parts = url.pathname.split('/').filter(Boolean).slice(1); // after "api"
@@ -98,7 +108,7 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
 
     if (parts[0] === 'inventory' && m === 'GET') {
       const r = rescan();
-      return { status: 200, body: { items: r.items, plugins: r.plugins, diags: r.diags, refs: r.refs, projects: projects.all(), scannedAt: r.at } };
+      return { status: 200, body: { items: all(r), plugins: r.plugins, diags: r.diags, refs: r.refs, projects: projects.all(), scannedAt: r.at } };
     }
 
     // What loads before the first prompt: in any folder (owner=user) or in a registered project
@@ -124,10 +134,11 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
 
     if (parts[0] === 'usage' && parts.length === 1 && m === 'GET') {
       freshen();
+      agentRuns.freshen();
       const range = ['7d', '30d', '90d', 'all'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '30d';
       const prices = loadPrices(dataDir);
-      const items = (last || rescan()).items;
-      const s = summarize({ totals: usage.totals, items, range, prices, dollars, skillUsage: readJson(claudeJson, {}).skillUsage, open: openRuns(usage.files) });
+      const items = all(last || rescan());
+      const s = summarize({ totals: usage.totals, items, range, prices, dollars, skillUsage: readJson(claudeJson, {}).skillUsage, open: openRuns(usage.files), agentRuns: agentRuns.list() });
       return { status: 200, body: { ...s, progress: usage.progress, pricesAsOf: prices.asOf, priced: Object.keys(prices.models).length > 0 } };
     }
     if (parts[0] === 'flows' && parts.length === 1 && m === 'GET') {
@@ -254,7 +265,23 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       await usage.run;
       usage.reset();
       usage.update();
+      await agentRuns.run;
+      agentRuns.reset();
+      agentRuns.update();
       return { status: 200, body: { ok: true } };
+    }
+
+    // Where the run records of OpenCode and Hermes are read from
+    if (parts[0] === 'settings' && parts.length === 1) {
+      if (m === 'GET') return { status: 200, body: { value: settings.get(), defaults: agentRoots } };
+      if (m === 'PUT') {
+        const r = settings.set(await readBody(req));
+        if (r.error) return { status: 400, body: { error: r.error } };
+        await agentRuns.update(); // one already running reads the old folders: read again
+        await agentRuns.update();
+        rescan();
+        return { status: 200, body: { value: r.value, defaults: agentRoots } };
+      }
     }
 
     if (parts[0] === 'prices') {

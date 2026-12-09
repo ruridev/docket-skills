@@ -427,7 +427,8 @@ export function daysOf(range, totals, today = dayOf(Date.now())) {
  * skill:<name> and cmd:<name> go by the
  * name the item is called with, preferring your own over a project's over a plugin's.
  */
-export function keyMatcher(items) {
+export function keyMatcher(all) {
+  const items = all.filter((i) => i.source !== 'hermes'); // Claude Code never loads Hermes skills
   const byDir = new Map();
   for (const it of items) {
     if (it.kind !== 'skill' || !it.dir) continue;
@@ -457,16 +458,39 @@ export function keyMatcher(items) {
 }
 
 /**
+ * The skill a run of OpenCode or Hermes used, by the name its record gives. Hermes loads its own
+ * skills first; OpenCode reads ~/.claude/skills and project skills. An app may have copied a plugin's
+ * skill for the run, so a plugin skill matches by its own name too, and plugin:name by its full name.
+ */
+export function agentMatcher(items) {
+  const skills = items.filter((i) => i.kind === 'skill');
+  const order = { hermes: { hermes: 0, user: 1, project: 2, plugin: 3 }, opencode: { user: 0, project: 1, plugin: 2, hermes: 3 } };
+  const cache = new Map();
+  return (agent, name) => {
+    const key = `${agent} ${name}`;
+    if (cache.has(key)) return cache.get(key);
+    const rank = order[agent] || order.opencode;
+    const it = skills.filter((i) => i.invoke === name || i.name === name).sort((a, b) => rank[a.source] - rank[b.source] || (a.invoke === name ? 0 : 1) - (b.invoke === name ? 0 : 1))[0] || null;
+    cache.set(key, it);
+    return it;
+  };
+}
+
+/**
  * Numbers for the screen: per item and for the whole range.
  * skillUsage is Claude Code's own all-time count (~/.claude.json), shown next to ours.
+ * agentRuns: runs of OpenCode and Hermes (agentruns.js). Apps start them, so they count as automated;
+ * a run's tokens go to its first skill. agents: calls per agent (claude, opencode, hermes).
  */
-export function summarize({ totals, items, range, prices, dollars, skillUsage = {}, today, open = new Set() }) {
-  const days = daysOf(range, totals, today);
+export function summarize({ totals, items, range, prices, dollars, skillUsage = {}, today, open = new Set(), agentRuns = [] }) {
+  // 'all' starts at the first day of either history
+  const firstRun = agentRuns.map((r) => dayOf(r.at)).filter(Boolean).sort()[0];
+  const days = daysOf(range, firstRun ? { days: { [firstRun]: {}, ...totals.days } } : totals, today);
   const step = range === 'all' && days.length > 120 ? 7 : 1; // weekly bars for long histories
   const buckets = Math.ceil(days.length / step);
   const match = keyMatcher(items);
   const per = {};
-  const get = (id) => (per[id] ||= { n: 0, human: 0, auto: 0, tok: {}, models: {}, proj: {}, series: Array.from({ length: buckets }, () => ({ h: 0, a: 0 })) });
+  const get = (id) => (per[id] ||= { n: 0, human: 0, auto: 0, agents: {}, tok: {}, models: {}, proj: {}, series: Array.from({ length: buckets }, () => ({ h: 0, a: 0 })) });
 
   days.forEach((day, di) => {
     for (const [key, k] of Object.entries(totals.days[day] || {})) {
@@ -478,6 +502,7 @@ export function summarize({ totals, items, range, prices, dollars, skillUsage = 
         if (!w) continue;
         p.n += w.n;
         p[who] += w.n;
+        if (w.n) p.agents.claude = (p.agents.claude || 0) + w.n;
         p.series[Math.floor(di / step)][who === 'human' ? 'h' : 'a'] += w.n;
         for (const [model, t] of Object.entries(w.tok)) {
           addTok(p.tok, t);
@@ -498,6 +523,31 @@ export function summarize({ totals, items, range, prices, dollars, skillUsage = 
     const usd = Object.entries(r.tok).map(([model, t]) => dollars(prices, model, t));
     (runs[it.id] ||= []).push({ at: r.at, ms: r.end ? Date.parse(r.end) - Date.parse(r.at) : 0, who: r.who, proj: r.proj, tok: Object.values(r.tok).reduce((a, t) => a + sumTok(t), 0), usd: usd.includes(null) ? null : usd.reduce((a, v) => a + v, 0), open: open.has(id) });
   }
+  // OpenCode and Hermes runs: one call of each skill a run used
+  const agentMatch = agentMatcher(items);
+  const dayIndex = new Map(days.map((d, i) => [d, i]));
+  const lastAgent = {};
+  for (const r of agentRuns) {
+    const day = dayOf(r.at);
+    const di = dayIndex.get(day);
+    const its = [...new Set(r.skills.map((s) => agentMatch(r.agent, s)).filter(Boolean))];
+    for (const [i, it] of its.entries()) {
+      if (!lastAgent[it.id] || lastAgent[it.id].at < r.at) lastAgent[it.id] = { at: r.at, who: 'auto', agent: r.agent };
+      if (di === undefined) continue;
+      const p = get(it.id);
+      p.n += 1;
+      p.auto += 1;
+      p.agents[r.agent] = (p.agents[r.agent] || 0) + 1;
+      p.series[Math.floor(di / step)].a += 1;
+      if (r.app) p.proj[r.app] = (p.proj[r.app] || 0) + 1;
+      if (i > 0) continue; // the run's tokens go to its first skill
+      const model = r.model || 'unknown';
+      addTok(p.tok, r.tok);
+      addTok((p.models[model] ||= {}), r.tok);
+      const usd = dollars(prices, model, r.tok);
+      (runs[it.id] ||= []).push({ at: r.at, ms: r.end ? Date.parse(r.end) - Date.parse(r.at) : 0, who: 'auto', agent: r.agent, proj: r.app, tok: sumTok(r.tok), usd, open: false });
+    }
+  }
   for (const list of Object.values(runs)) list.sort((a, b) => String(b.at).localeCompare(String(a.at))).splice(10);
 
   // Last use is all-time, from every key that maps to the item
@@ -506,12 +556,13 @@ export function summarize({ totals, items, range, prices, dollars, skillUsage = 
     const it = match(key);
     if (it && (!last[it.id] || last[it.id].at < l.at)) last[it.id] = l;
   }
+  for (const [id, l] of Object.entries(lastAgent)) if (!last[id] || last[id].at < l.at) last[id] = l;
 
   // Claude Code's own count goes to the item that wins the name
   const rank = { user: 0, project: 1, plugin: 2 };
   const allTime = {};
   for (const [name, v] of Object.entries(skillUsage || {})) {
-    const it = items.filter((i) => i.kind === 'skill' && (i.invoke === name || i.name === name)).sort((a, b) => rank[a.source] - rank[b.source])[0];
+    const it = items.filter((i) => i.kind === 'skill' && i.source !== 'hermes' && (i.invoke === name || i.name === name)).sort((a, b) => rank[a.source] - rank[b.source])[0];
     if (it && Number.isFinite(v?.usageCount)) allTime[it.id] = v.usageCount;
   }
 
@@ -523,7 +574,7 @@ export function summarize({ totals, items, range, prices, dollars, skillUsage = 
     const models = p ? Object.entries(p.models).map(([model, t]) => ({ model, ...t, total: sumTok(t), usd: dollars(prices, model, t) })).sort((a, b) => b.total - a.total) : [];
     const priced = models.filter((m) => m.usd != null);
     const row = {
-      n: p?.n || 0, human: p?.human || 0, auto: p?.auto || 0,
+      n: p?.n || 0, human: p?.human || 0, auto: p?.auto || 0, agents: p?.agents || {},
       tok: p ? sumTok(p.tok) : 0,
       usd: priced.length ? priced.reduce((s, m) => s + m.usd, 0) : null,
       unpriced: models.length > priced.length,
@@ -537,7 +588,7 @@ export function summarize({ totals, items, range, prices, dollars, skillUsage = 
     sum.calls += row.n; sum.human += row.human; sum.auto += row.auto; sum.tok += row.tok;
     if (row.usd != null) sum.usd += row.usd;
     if (row.unpriced) sum.unpriced = true;
-    if (it.kind === 'skill' && row.n === 0) sum.unused++;
+    if (it.kind === 'skill' && it.source !== 'hermes' && row.n === 0) sum.unused++;
   }
   // Hook runs in the range, per hook item
   const hookRuns = {};
