@@ -31,8 +31,11 @@ What is read:
 | `~/.claude` | `skills/*/SKILL.md`, `agents/`, `commands/`, `CLAUDE.md`, hooks in `settings.json`, MCP servers in `~/.claude.json` |
 | Plugins | the ones in `plugins/installed_plugins.json`: their skills, agents, commands, hooks and MCP servers, also when `.claude-plugin/plugin.json` names other folders or holds the hooks itself |
 | Projects you add | `.claude/skills`, `.claude/agents`, `.claude/commands`, hooks in `.claude/settings.json` and `settings.local.json`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/CLAUDE.md` |
+| Hermes Agent | `skills/<name>/SKILL.md` and `skills/<category>/<name>/SKILL.md` in the Hermes home (the folder that holds its `runs` folder) |
 
 A plugin's skills and commands are called as `plugin:name`, and the detail view shows that name.
+
+Hermes skills are listed in a **Hermes** group. Claude Code never loads them, so the connection map, the checks, startup context and workflows leave them out.
 
 Two added projects can hold the same files, when one project's `.claude/skills` (or a skill in it) links to another project's. Those are listed once, under the project where the files are, with a note naming the other project. A link from `~/.claude` to a project's skill stays a separate item, since it makes the skill available everywhere.
 
@@ -60,6 +63,24 @@ docket-skills reads your session history in `~/.claude/projects/` and counts:
 - Built-in commands such as `/clear` or `/model` are not counted, because they are not part of your setup.
 
 The history is read once in full, then only what was added since, at most every 20 seconds while the page asks. Only daily totals are kept, in `data/usage/`: never prompts, skill arguments or replies.
+
+## OpenCode and Hermes runs
+
+Apps that run skills with OpenCode or Hermes Agent keep one `.jsonl` record per run in the agent's own folder, in a folder per app:
+
+| Agent | Records |
+| --- | --- |
+| OpenCode | `~/.local/share/opencode/runs/<app>/*.jsonl` |
+| Hermes | `<Hermes home>/runs/<app>/*.jsonl`. The Hermes home is `HERMES_HOME`, else `%LOCALAPPDATA%\hermes` on Windows, else `~/.hermes`, as Hermes itself finds it |
+
+docket-skills reads every record there, whatever app wrote it, and counts:
+
+- **Calls**: one for each skill a run used. The first line of a record names them (`{"type":"docket-run","app":…,"agent":…,"skills":[…],"model":…,"startedAt":…}`). A record without that line counts the skills its events show: OpenCode's `skill` tool, or a skill's text loaded into the run, and Hermes' `skill_view` tool, or a prompt that starts with `/name`.
+- **Which skill**: Hermes loads its own skill of that name first, then yours in `~/.claude/skills`, a project's and a plugin's; OpenCode reads yours, a project's and a plugin's (an app may copy a plugin's skill for the run, so its own name matches too).
+- Runs are started by apps, so they count as automated. Their app's name shows where projects do, and the run's tokens go to its first skill.
+- An item's **Calls** tooltip gives the calls per agent, and its runs table has an **Agent** column.
+
+**Settings › Run records** changes either folder, for an agent installed somewhere else. A record that is deleted no longer counts. Only a short summary of each record is kept in `data/usage/` (skills, model, times, tokens), never its prompt or replies.
 
 ## Agent tools
 
