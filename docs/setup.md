@@ -33,7 +33,7 @@ How to install and run docket-skills. For an overview, see the [README](../READM
 | `DOCKET_SKILLS_OPENCODE_RUNS` | `~/.local/share/opencode/runs` | Default folder of OpenCode run records (**Settings › Agent folders** overrides it) |
 | `DOCKET_SKILLS_OPENCODE_SKILLS` | `$XDG_CONFIG_HOME/opencode/skills`, else `~/.config/opencode/skills` | Default OpenCode skills folder |
 | `DOCKET_SKILLS_HERMES_RUNS` | `<Hermes home>/runs` | Default folder of Hermes run records; Hermes skills are read from `skills` next to it |
-| `DOCKET_FRAME_ANCESTORS` | `'self' http://localhost:4600 http://127.0.0.1:4600` | Pages allowed to show docket-skills in a frame (`Content-Security-Policy: frame-ancestors`). Set `"'self'"` to allow no other page |
+| `DOCKET_FRAME_ANCESTORS` | `'self'` | Opt-in: pages allowed to show docket-skills in a frame (`Content-Security-Policy: frame-ancestors`). By default no other page may. To embed it in a page of your own, list that page's origin, e.g. `"'self' http://localhost:9000"` |
 
 To update, stop docket-skills, run `git pull` and start it again. Your data is in `data/`, which git does not track.
 
