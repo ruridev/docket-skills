@@ -267,7 +267,9 @@ test('every view renders, and text from files is escaped', async () => {
   t.openDisable();
   assert.match(els.get('modal').innerHTML, /release-notes/);
   await t.openProjects();
-  assert.match(els.get('modal').innerHTML, /shop/);
+  // A registered project is listed with a button that takes it off the list, not as a candidate
+  assert.match(els.get('modal').innerHTML, /data-unreg="[^"]*shop"/);
+  assert.doesNotMatch(els.get('modal').innerHTML, /data-cand="[^"]*shop"/);
   // A Hermes skill: its own group, and its runs say which agent ran them
   await t.loadUsage();
   t.ui.view = 'list';

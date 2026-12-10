@@ -296,6 +296,7 @@ div.grp:hover { background: var(--panel); }
 /* dialogs of this app */
 .toggle-dlg { max-width: 640px; }
 .projects-dlg { max-width: 760px; }
+.projects-dlg h3 { margin: 6px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); }
 .diff { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .diff pre { margin: 0; padding: 6px 0; font-family: var(--mono); font-size: 12px; line-height: 1.7; overflow-x: auto; }
 .diff pre span { display: block; padding: 0 12px; white-space: pre; }

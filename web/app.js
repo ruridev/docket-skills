@@ -1540,28 +1540,33 @@ function setupText(h) {
 
 function renderProjects() {
   const d = modal.data;
-  const reg = new Set((d?.projects || []).map((p) => p.path));
-  const extra = (d?.projects || []).filter((p) => !d.candidates.some((c) => c.path === p.path));
+  const reg = d?.projects || [];
+  const setupOf = new Map((d?.candidates || []).map((c) => [c.path, c.setup]));
+  const open = (d?.candidates || []).filter((c) => !reg.some((p) => p.path === c.path));
   $('#modal').innerHTML = `<div class="overlay" data-overlay><section class="dlg projects-dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
     <div class="dlg-head"><h2 id="dlgTitle">${esc(tr('projects'))}</h2><span class="grow"></span>
       <button class="icon-btn" type="button" data-act="close" aria-label="${esc(tr('close'))}">${closeIcon}</button></div>
     <div class="dlg-body">
+      ${!d ? `<p>${esc(tr('loading'))}</p>` : `<h3>${esc(tr('projRegistered'))}</h3>
+      ${reg.length ? `<p class="m0 muted hint">${esc(tr('projRemoveHelp'))}</p>
+      <div class="cands">${reg.map((p) => {
+        const setup = setupOf.get(p.path);
+        return `<div class="cand"><span class="grow"><span class="mono">${esc(p.path)}</span><span class="small muted">${esc(setup ? setupText(setup) : '')}</span></span>
+          <button class="btn btn-sm" type="button" data-unreg="${esc(p.path)}">${esc(tr('unregister'))}</button></div>`;
+      }).join('')}</div>` : `<p class="m0 muted">${esc(tr('nothingYet'))}</p>`}
+      <h3>${esc(tr('projCandidates'))}</h3>
       <p class="m0 muted hint">${esc(tr('projectsHelp'))}</p>
-      ${!d ? `<p>${esc(tr('loading'))}</p>` : `<div class="cands">
-        ${[...d.candidates, ...extra.map((p) => ({ path: p.path, setup: null, lastUsed: null }))].map((c) => {
-          const on = reg.has(c.path);
-          return `<label class="cand"><input type="checkbox" data-cand="${esc(c.path)}"${on ? ' checked disabled' : modal.picked.has(c.path) ? ' checked' : ''}>
-            <span class="grow"><span class="mono">${esc(c.path)}</span><span class="small muted">${esc(c.setup ? setupText(c.setup) : '')}</span></span>
-            ${on ? `<button class="btn btn-sm" type="button" data-unreg="${esc(c.path)}">${esc(tr('unregister'))}</button>` : ''}
-            <span class="small muted when">${esc(c.lastUsed ? fmtDay(c.lastUsed) : '')}</span></label>`;
-        }).join('') || `<p class="muted">${esc(tr('noCandidates'))}</p>`}
+      <div class="cands">
+        ${open.map((c) => `<label class="cand"><input type="checkbox" data-cand="${esc(c.path)}"${modal.picked.has(c.path) ? ' checked' : ''}>
+            <span class="grow"><span class="mono">${esc(c.path)}</span><span class="small muted">${esc(setupText(c.setup))}</span></span>
+            <span class="small muted when">${esc(c.lastUsed ? fmtDay(c.lastUsed) : '')}</span></label>`).join('') || `<p class="muted m0">${esc(tr('noCandidates'))}</p>`}
         ${d.worktrees ? `<p class="small muted m0">${esc(tr('worktreesHidden', { n: d.worktrees }))}</p>` : ''}
       </div>`}
       <label class="field">${esc(tr('typePath'))}
         <span class="chips"><input id="projPath" class="mono" placeholder="/path/to/project" style="flex:1 1 auto"><button class="btn" type="button" data-act="addPath">${esc(tr('add'))}</button></span></label>
       ${modal.error ? `<p class="note err">${esc(modal.error)}</p>` : ''}
       <div class="dlg-foot">
-        <button class="btn" type="button" data-act="close">${esc(tr('cancel'))}</button>
+        <button class="btn" type="button" data-act="close">${esc(tr('close'))}</button>
         <button class="btn btn-primary" type="button" data-act="regPicked"${modal.picked.size ? '' : ' disabled'}>${esc(tr('registerN', { n: modal.picked.size }))}</button>
       </div></div></section></div>`;
 }
