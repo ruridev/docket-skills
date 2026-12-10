@@ -202,7 +202,7 @@ test('a workflow candidate that is already a workflow says so', async () => {
   assert.equal(c.madeAs.name, 'notes-then-pr');
 });
 
-test('only this app itself may show it in a frame by default', async () => {
+test('only this app itself may show it in a frame', async () => {
   const res = await fetch(`${s.base}/`);
   const fa = /frame-ancestors([^;]*)/.exec(res.headers.get('content-security-policy'))[1].trim();
   assert.equal(fa, "'self'");

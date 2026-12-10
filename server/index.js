@@ -33,9 +33,8 @@ windowsOwnerOnly(DATA_DIR);
 
 // ---------- HTTP plumbing ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.json': 'application/json' };
-// Pages that may show this app in a frame: only itself unless DOCKET_FRAME_ANCESTORS lists more.
-// X-Frame-Options can't list pages, so CSP alone does it.
-const FRAME_ANCESTORS = process.env.DOCKET_FRAME_ANCESTORS || "'self'";
+// Only this app itself may show it in a frame. X-Frame-Options can't say "self only" on every browser, so CSP does it.
+const FRAME_ANCESTORS = "'self'";
 const CSP = `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors ${FRAME_ANCESTORS}`;
 const BASE_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': CSP, 'Referrer-Policy': 'no-referrer' };
 

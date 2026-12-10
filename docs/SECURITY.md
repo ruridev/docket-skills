@@ -18,7 +18,7 @@ Please report security problems privately through [GitHub's private vulnerabilit
 ## What docket-skills protects
 
 - The page and the API listen on `127.0.0.1` only, so they cannot be reached from another device.
-- Because the API reads your Claude Code setup and can change it, it checks the `Host` header (against DNS rebinding), the `Origin` header and a custom `X-Docket-Skills` header to reject requests from other web pages. By default no other page may show docket-skills in a frame (`frame-ancestors 'self'`); to embed it in a page of your own, list that page's origin in `DOCKET_FRAME_ANCESTORS`.
+- Because the API reads your Claude Code setup and can change it, it checks the `Host` header (against DNS rebinding), the `Origin` header and a custom `X-Docket-Skills` header to reject requests from other web pages. No other page may show docket-skills in a frame (`frame-ancestors 'self'`).
 - The API needs the signed-in session and its API token (see [Signing in](usage.md#signing-in)). A program running as your user can still read `data/` and `~/.claude`, so this is no defense against malware on your account. Don't run docket-skills on a PC you share with other people. `data/` is created with mode 0700 and its files with 0600 (owner only); on Windows it gets an access list for your user only (`icacls`).
 - The page loads scripts only from docket-skills itself (`Content-Security-Policy`).
 - Error responses never include file paths or stack traces; those stay in the server's own output.
