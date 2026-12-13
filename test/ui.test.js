@@ -274,6 +274,8 @@ test('every view renders, and text from files is escaped', async () => {
   // A registered project is listed with a button that takes it off the list, not as a candidate
   assert.match(els.get('modal').innerHTML, /data-unreg="[^"]*shop"/);
   assert.doesNotMatch(els.get('modal').innerHTML, /data-cand="[^"]*shop"/);
+  // OpenCode and Hermes, whose folders are there, each with a way off the list
+  assert.match(els.get('modal').innerHTML, /Other agents[^]*data-agent-off="opencode"[^]*data-agent-off="hermes"/);
   // A Hermes skill: its own group, and its runs say which agent ran them
   await t.loadUsage();
   t.ui.view = 'list';

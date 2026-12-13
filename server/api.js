@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR, AGENT_RUNS } from './paths.js';
-import { Projects, Settings, readJson } from './store.js';
+import { Projects, Settings, OFFABLE, readJson } from './store.js';
 import { AgentRuns, agentSkills } from './agentruns.js';
 import { CallRecords, declaration } from './callrecords.js';
 import { scan, bodyOf, idOf } from './scan.js';
@@ -68,7 +68,9 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
   const projects = new Projects(dataDir);
   const settings = new Settings(dataDir);
   // The runs folders of OpenCode and Hermes: the setting, or each agent's own place
-  const roots = () => ({ opencode: settings.value.opencodeRuns || agentRoots.opencode, hermes: settings.value.hermesRuns || agentRoots.hermes });
+  // An agent taken off the list (Settings off) has no folder: nothing is read from it
+  const runsDir = (agent) => settings.value[`${agent}Runs`] || agentRoots[agent];
+  const roots = () => ({ opencode: settings.isOff('opencode') ? null : runsDir('opencode'), hermes: settings.isOff('hermes') ? null : runsDir('hermes') });
   const agentRuns = new AgentRuns({ dataDir, roots });
   agentRuns.update();
   // LLM call records, from each added project that declares them (call-records.json)
@@ -81,6 +83,12 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
   };
   callList();
   // A project with what it declares about call records, for the page
+  // OpenCode and Hermes for the projects dialog: on or taken off the list, and whether their folders are there
+  const agentList = () => OFFABLE.map((agent) => {
+    const runs = runsDir(agent);
+    const skills = agent === 'hermes' ? path.join(path.dirname(runs), 'skills') : settings.value.opencodeSkills || agentRoots.opencodeSkills;
+    return { agent, off: settings.isOff(agent), runs, skills, found: isDir(runs) || isDir(skills) };
+  });
   const withCalls = (p) => { const d = declaration(p.path); return d ? { ...p, calls: d.error ? { error: d.error, format: d.format, version: d.version } : { ok: true } } : p; };
   let last = null; // the latest scan, for looking items up by id
   const usage = new UsageIndex({ claudeDir, dataDir });
@@ -107,8 +115,8 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
     // Hermes home. They are listed and counted, but are not part of Claude Code's setup: the checks,
     // maps and workflows leave them out.
     const agents = [
-      ...agentSkills(settings.value.opencodeSkills || agentRoots.opencodeSkills, 'opencode'),
-      ...agentSkills(path.join(path.dirname(roots().hermes), 'skills'), 'hermes'),
+      ...(settings.isOff('opencode') ? [] : agentSkills(settings.value.opencodeSkills || agentRoots.opencodeSkills, 'opencode')),
+      ...(settings.isOff('hermes') ? [] : agentSkills(path.join(path.dirname(runsDir('hermes')), 'skills'), 'hermes')),
       ...agentSkills(settings.value.agentSkills || agentRoots.agentSkills, 'agentskills'),
     ];
     last = { ...r, agents, diags: diagnose(r.items, r.plugins), refs: relations(r.items), hand, at: new Date().toISOString() };
@@ -363,7 +371,7 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
     }
 
     if (parts[0] === 'projects' && parts.length === 1) {
-      if (m === 'GET') return { status: 200, body: { projects: projects.all().map(withCalls), ...projectCandidates({ claudeDir, claudeJson, registered: projects.all().map((p) => p.path) }) } };
+      if (m === 'GET') return { status: 200, body: { projects: projects.all().map(withCalls), agents: agentList(), ...projectCandidates({ claudeDir, claudeJson, registered: projects.all().map((p) => p.path) }) } };
       if (m === 'POST') {
         const body = await readBody(req);
         const r = projects.add(body.path);

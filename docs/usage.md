@@ -76,6 +76,8 @@ Each skill a run used counts as one automated call, and the run's tokens go to i
 
 If an agent is installed somewhere else, change its folders in **Settings › Agent folders**. A deleted record no longer counts.
 
+OpenCode and Hermes are listed when their folders are there. To take one off the list, open **Projects** and press **Remove from list** next to it under **Other agents**: its skills, runs and calls go away everywhere, and nothing is read from its folders until you press **Put back** there (or in **Settings › Agent folders**). No file is deleted.
+
 ## LLM call records
 
 A project can declare that it keeps records of the LLM calls it makes or passes on, so that docket-skills shows them per skill. It does so with `call-records.json` in its root folder:

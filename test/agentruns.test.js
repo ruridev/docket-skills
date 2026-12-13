@@ -182,7 +182,7 @@ test('the server lists Hermes skills, counts the runs, and keeps the folders in 
     assert.deepEqual(u.data.items[notes.id].agents, { hermes: 1 });
 
     const g = await s.call('/api/settings');
-    assert.deepEqual(g.data.value, { opencodeRuns: '', hermesRuns: '', opencodeSkills: '', agentSkills: '' });
+    assert.deepEqual(g.data.value, { opencodeRuns: '', hermesRuns: '', opencodeSkills: '', agentSkills: '', off: [] });
     assert.equal(g.data.defaults.agentSkills, path.join(agentDir, 'agentskills'));
     assert.equal(g.data.defaults.opencodeSkills, path.join(agentDir, 'opencode', 'skills'));
     assert.equal(g.data.defaults.hermes, path.join(agentDir, 'hermes', 'runs'));
@@ -200,5 +200,66 @@ test('the server lists Hermes skills, counts the runs, and keeps the folders in 
     const u3 = await s.call('/api/usage?range=all');
     assert.deepEqual(u3.data.items[oc.id].agents, { opencode: 1 });
     assert.equal(u3.data.items[notesUser.id].agents.opencode, undefined);
+  } finally { s.stop(); }
+});
+
+test('OpenCode and Hermes can each be taken off the list and put back; off, nothing is read from their folders', async () => {
+  const h = makeHome();
+  const agentDir = tmpDir('agents');
+  const now = new Date().toISOString();
+  writeTree(agentDir, {
+    'hermes/skills/study-notes/SKILL.md': '---\nname: study-notes\ndescription: Notes.\n---\n',
+    'hermes/runs/notes-app/r.jsonl': jsonl(head({ startedAt: now }), hermesResult),
+    'opencode/skills/brief/SKILL.md': '---\nname: brief\ndescription: Brief.\n---\n',
+    'opencode/runs/app/o.jsonl': jsonl({ ...ocSkill('brief'), timestamp: Date.now() }, ocStep(3)),
+  });
+  const s = await startServer({ claudeDir: h.claudeDir, claudeJson: h.claudeJson, agentDir });
+  const sources = async () => new Set((await s.call('/api/inventory')).data.items.map((i) => i.source).filter((x) => x === 'opencode' || x === 'hermes'));
+  const agentCalls = async () => {
+    const u = (await s.call('/api/usage?range=all')).data;
+    const n = { opencode: 0, hermes: 0 };
+    for (const it of Object.values(u.items)) for (const a of ['opencode', 'hermes']) n[a] += it.agents?.[a] || 0;
+    return n;
+  };
+  const agents = async () => Object.fromEntries((await s.call('/api/projects')).data.agents.map((a) => [a.agent, a]));
+  try {
+    // A fresh install: both on, listed because their folders are there
+    assert.deepEqual([...await sources()].sort(), ['hermes', 'opencode']);
+    assert.deepEqual(await agentCalls(), { opencode: 1, hermes: 1 });
+    let a = await agents();
+    assert.equal(a.opencode.off, false);
+    assert.equal(a.hermes.found, true);
+    assert.equal(a.opencode.runs, path.join(agentDir, 'opencode', 'runs'));
+
+    assert.equal((await s.call('/api/settings', { method: 'PUT', body: { off: ['claude'] } })).status, 400, 'only OpenCode and Hermes');
+    assert.equal((await s.call('/api/settings', { method: 'PUT', body: { off: 'opencode' } })).status, 400);
+
+    // Off: gone from the list and the numbers, and a run or skill added meanwhile is not read
+    const off = await s.call('/api/settings', { method: 'PUT', body: { off: ['opencode', 'hermes'] } });
+    assert.deepEqual(off.data.value.off, ['opencode', 'hermes']);
+    writeTree(agentDir, {
+      'hermes/runs/notes-app/r2.jsonl': jsonl(head({ startedAt: now }), hermesResult),
+      'opencode/skills/later/SKILL.md': '---\nname: later\ndescription: Later.\n---\n',
+    });
+    await s.call('/api/usage/reindex', { method: 'POST' });
+    assert.deepEqual([...await sources()], []);
+    assert.deepEqual(await agentCalls(), { opencode: 0, hermes: 0 });
+    a = await agents();
+    assert.equal(a.opencode.off && a.hermes.off, true, 'listed as off, to be put back');
+    const stored = fs.readFileSync(path.join(s.dataDir, 'usage', 'agent-runs.json'), 'utf8');
+    assert.ok(!stored.includes('r2.jsonl') && !stored.includes('notes-app'), 'no record read from a folder that is off');
+    assert.ok(fs.existsSync(path.join(agentDir, 'hermes', 'runs', 'notes-app', 'r.jsonl')), 'no file is deleted');
+
+    // Each comes back on its own
+    await s.call('/api/settings', { method: 'PUT', body: { off: ['opencode'] } });
+    assert.deepEqual([...await sources()], ['hermes']);
+    assert.deepEqual(await agentCalls(), { opencode: 0, hermes: 2 });
+    await s.call('/api/settings', { method: 'PUT', body: { off: [] } });
+    assert.deepEqual([...await sources()].sort(), ['hermes', 'opencode']);
+    assert.ok((await s.call('/api/inventory')).data.items.some((i) => i.source === 'opencode' && i.name === 'later'));
+    assert.deepEqual(await agentCalls(), { opencode: 1, hermes: 2 });
+    // Kept across a restart of the settings file
+    await s.call('/api/settings', { method: 'PUT', body: { off: ['hermes'] } });
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(s.dataDir, 'settings.json'), 'utf8')).off, ['hermes']);
   } finally { s.stop(); }
 });

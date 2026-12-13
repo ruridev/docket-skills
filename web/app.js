@@ -157,7 +157,8 @@ const agentOwn = (it) => OTHER_SOURCES.includes(it.source);
 function agentRunsHtml() {
   const a = modal.agentRuns;
   if (!a) return `<h3>${esc(tr('agentRuns'))}</h3><p>${esc(tr('loading'))}</p>`;
-  return `<h3>${esc(tr('agentRuns'))}</h3><p>${esc(tr('agentRunsHelp'))}</p>
+  const off = (a.value.off || []).map((agent) => `<div class="notice"><span>${esc(tr('agentIsOff', { agent: tr(`ag_${agent}`) }))}</span><button class="btn btn-sm" type="button" data-agent-on="${esc(agent)}">${esc(tr('agentOn'))}</button></div>`).join('');
+  return `<h3>${esc(tr('agentRuns'))}</h3><p>${esc(tr('agentRunsHelp'))}</p>${off}
     ${RUN_FIELDS.map(([k, agent, label, def]) => `<label class="field">${esc(tr(label, { agent: tr(`ag_${agent}`) }))}<input type="text" class="mono" data-runs="${k}" value="${esc(a.value[k] || '')}" placeholder="${esc(a.defaults[def] || '')}" spellcheck="false"></label>`).join('')}
     <div><button class="btn btn-primary" type="button" data-act="saveAgentRuns">${esc(tr('save'))}</button></div>`;
 }
@@ -1682,6 +1683,7 @@ function renderProjects() {
         return `<div class="cand"><span class="grow"><span class="mono">${esc(p.path)}</span><span class="small muted">${esc(setup ? setupText(setup) : p.calls ? setupText({ docs: [], calls: p.calls }) : '')}</span></span>
           <button class="btn btn-sm" type="button" data-unreg="${esc(p.path)}">${esc(tr('unregister'))}</button></div>`;
       }).join('')}</div>` : `<p class="m0 muted">${esc(tr('nothingYet'))}</p>`}
+      ${agentRowsHtml(d.agents || [])}
       <h3>${esc(tr('projCandidates'))}</h3>
       <p class="m0 muted hint">${esc(tr('projectsHelp'))}</p>
       <div class="cands">
@@ -1697,6 +1699,30 @@ function renderProjects() {
         <button class="btn" type="button" data-act="close">${esc(tr('close'))}</button>
         <button class="btn btn-primary" type="button" data-act="regPicked"${modal.picked.size ? '' : ' disabled'}>${esc(tr('registerN', { n: modal.picked.size }))}</button>
       </div></div></section></div>`;
+}
+
+// OpenCode and Hermes: listed when their folders are there or they were taken off; each can be taken off the list and put back
+function agentRowsHtml(agents) {
+  const shown = agents.filter((a) => a.found || a.off);
+  if (!shown.length) return '';
+  return `<h3>${esc(tr('projAgents'))}</h3><p class="m0 muted hint">${esc(tr('projAgentsHelp'))}</p>
+    <div class="cands">${shown.map((a) => `<div class="cand${a.off ? ' off' : ''}"><span class="grow"><span>${esc(tr(`ag_${a.agent}`))}${a.off ? ` <span class="badge">${esc(tr('off'))}</span>` : ''}</span><span class="small muted mono">${esc(a.runs)}</span></span>
+      <button class="btn btn-sm" type="button" ${a.off ? `data-agent-on="${esc(a.agent)}">${esc(tr('agentOn'))}` : `data-agent-off="${esc(a.agent)}">${esc(tr('unregister'))}`}</button></div>`).join('')}</div>`;
+}
+
+/** Takes OpenCode or Hermes off the list, or puts it back. No file is deleted. */
+async function setAgentOff(agent, off) {
+  const cur = await api('/api/settings');
+  if (!cur.ok) return toast(tr('errGeneric', { message: cur.status }));
+  const list = new Set(cur.data.value.off || []);
+  if (off) list.add(agent); else list.delete(agent);
+  const r = await api('/api/settings', { method: 'PUT', body: { off: [...list] } });
+  if (!r.ok) return toast(tr('errGeneric', { message: r.data?.error || r.status }));
+  toast(tr(off ? 'agentOffDone' : 'agentOnDone', { agent: tr(`ag_${agent}`) }));
+  if (modal?.type === 'projects') await openProjects();
+  if (modal?.type === 'settings') { modal.agentRuns = r.data; renderSettings(); }
+  await loadInventory();
+  return loadUsage();
 }
 
 async function registerProjects(paths) {
@@ -1783,6 +1809,8 @@ document.addEventListener('click', async (e) => {
   if (d.restoreSkill) return restoreOne('skill', d.restoreSkill);
   if (d.restoreSnap) return restoreOne('snap', d.restoreSnap);
   if (d.restoreWf) return restoreOne('wf', d.restoreWf);
+  if (d.agentOff) return setAgentOff(d.agentOff, true);
+  if (d.agentOn) return setAgentOff(d.agentOn, false);
   if (d.unreg) {
     await api('/api/projects', { method: 'DELETE', body: { path: d.unreg } });
     await openProjects();
