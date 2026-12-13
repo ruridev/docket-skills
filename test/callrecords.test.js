@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { declaration, declaredFiles, CallRecords, summarizeCalls, addCall, failed } from '../server/callrecords.js';
+import { declaration, declaredFiles, CallRecords, summarizeCalls, addCall, failed, isTokenCounting } from '../server/callrecords.js';
 import { agentSkills } from '../server/agentruns.js';
 import { tmpDir, writeTree, startServer } from './helpers.js';
 import { makeHome } from './fixtures.js';
@@ -116,7 +116,7 @@ test('per skill: calls, tokens, time, refused and failed shares, clients, versio
   addCall(store, call({ t: t(32), ms: 1, skill: 'example-text-to-summary@next', skillLabel: 'next', skillVersion: v2, client: 'notes', status: 503, refused: 'busy', tokensIn: undefined, tokensOut: undefined }));
   // Another skill in run-0, and a call with no skill
   addCall(store, call({ t: t(33), skill: 'example-text-to-tags', skillName: 'example-text-to-tags', run: 'run-0' }));
-  addCall(store, call({ t: t(34), skill: undefined, skillName: undefined, path: '/tokenize' }));
+  addCall(store, call({ t: t(34), skill: undefined, skillName: undefined, path: undefined }));
   // An older day, outside a 7-day range
   addCall(store, call({ t: '2026-11-01T10:00:00.000Z' }));
 
@@ -152,6 +152,42 @@ test('per skill: calls, tokens, time, refused and failed shares, clients, versio
   assert.equal(s.skills.find((x) => x.name === 'example-text-to-tags').runs.n, 1);
   // The whole history
   assert.equal(summarizeCalls(store, { range: 'all', items, today: '2026-12-10' }).total.calls, 26);
+});
+
+test('token counting (/tokenize, /detokenize) is not an LLM call: in no number, runs included; a record without path is', () => {
+  for (const p of ['/tokenize', '/detokenize', '/v1/tokenize', '/api/detokenize?x=1', 'tokenize']) assert.equal(isTokenCounting({ path: p }), true, p);
+  for (const p of [undefined, '', '/v1/chat/completions', '/tokenizer', '/tokenize/x', '/v1/completions']) assert.equal(isTokenCounting({ path: p }), false, String(p));
+  const store = { days: {}, runs: {} };
+  addCall(store, call({ t: '2026-12-10T10:00:00.000Z', ms: 2000, run: 'r1', tokensIn: 100, tokensOut: 20 }));
+  addCall(store, call({ t: '2026-12-10T10:00:05.000Z', ms: 30, run: 'r1', skill: undefined, skillName: undefined, path: '/tokenize', tokensIn: undefined, tokensOut: undefined }));
+  addCall(store, call({ t: '2026-12-10T10:00:06.000Z', ms: 20, run: 'r1', path: '/v1/detokenize', status: 500 }));
+  addCall(store, call({ t: '2026-12-10T10:00:07.000Z', ms: 10, path: '/tokenize', refused: 'busy' }));
+  addCall(store, call({ t: '2026-12-10T10:00:08.000Z', ms: 1000, skill: undefined, skillName: undefined, path: undefined }));
+  const s = summarizeCalls(store, { range: 'all', today: '2026-12-10' });
+  assert.equal(s.tokenCounting, 3, 'shown only as a count of its own');
+  assert.equal(s.total.calls, 2);
+  assert.equal(s.total.failed, 0);
+  assert.equal(s.total.refused, 0);
+  assert.equal(s.total.tokensIn, 200);
+  assert.equal(s.total.avgMs, 1500);
+  assert.deepEqual(s.skills.map((x) => x.name).sort(), ['', 'example-text-to-summary'], 'the record without path counts, with no skill');
+  assert.equal(s.skills.find((x) => x.name === '').calls, 1);
+  const r = s.skills.find((x) => x.name === 'example-text-to-summary').runs;
+  assert.equal(r.recent[0].n, 1, 'a run has only its LLM calls');
+  assert.equal(r.recent[0].ms, 2000, 'and its time is theirs');
+  assert.deepEqual(r.recent[0].skills.map((x) => x.name), ['example-text-to-summary']);
+});
+
+test('counts stored before token counting was left out are read again from the start', async () => {
+  const dir = declaring({ 'logs/calls-1.jsonl': lines(call({ t: '2026-12-10T10:00:00.000Z' }), call({ t: '2026-12-10T10:00:01.000Z', path: '/tokenize' })) });
+  const dataDir = tmpDir('data');
+  // What the earlier version kept: both lines counted as calls, the file read to its end
+  writeTree(dataDir, { 'usage/calls-old.json': { v: 1, dir, files: { [path.join('logs', 'calls-1.jsonl')]: { offset: fs.statSync(path.join(dir, 'logs', 'calls-1.jsonl')).size, last: 0, edge: [] } }, days: { '2026-12-10': { 'example-text-to-summary\n': { n: 2, refused: 0, failed: 0, tin: 0, tinN: 0, tout: 0, toutN: 0, ms: 0, msN: 0, hist: {}, labels: {}, clients: {}, models: {} } } }, runs: {} } });
+  const cr = new CallRecords({ dataDir, dir, id: 'old' });
+  await cr.update();
+  const s = cr.summary({ range: 'all', today: '2026-12-10' });
+  assert.equal(s.total.calls, 1);
+  assert.equal(s.tokenCounting, 1);
 });
 
 test('the Agent Skills folder: <name>/SKILL.md only, as read-only skills of their own source', () => {

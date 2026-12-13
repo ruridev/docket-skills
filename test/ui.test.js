@@ -289,7 +289,7 @@ test('every view renders, and text from files is escaped', async () => {
   // Declared LLM call records: in the project's group, the calls by skill, one skill, and the section on a linked skill's page
   const at = new Date().toISOString();
   const rec = (e) => ({ v: 1, kind: 'call', id: `c${Math.random()}`, t: at, ms: 1200, client: '<b>svc</b>', model: 'local', path: '/v1/chat/completions', status: 200, aborted: false, tokensIn: 10, tokensOut: 5, ...e });
-  const calls = [rec({ skill: 'example-text-to-summary', skillName: 'example-text-to-summary', skillVersion: 'sha256:0123456789abcdef', run: 'r1' }), rec({ skill: 'example-text-to-summary@next', skillName: 'example-text-to-summary', skillLabel: 'next', skillVersion: 'sha256:fedcba9876543210', status: 500, run: 'r1' }), rec({ skill: 'example-text-to-tags', skillName: 'example-text-to-tags' }), rec({ path: '/tokenize' })];
+  const calls = [rec({ skill: 'example-text-to-summary', skillName: 'example-text-to-summary', skillVersion: 'sha256:0123456789abcdef', run: 'r1' }), rec({ skill: 'example-text-to-summary@next', skillName: 'example-text-to-summary', skillLabel: 'next', skillVersion: 'sha256:fedcba9876543210', status: 500, run: 'r1' }), rec({ skill: 'example-text-to-tags', skillName: 'example-text-to-tags' }), rec({ path: '/tokenize' }), rec({ path: undefined })];
   const now = new Date();
   const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const llmDir = tmpDir('calls-project');
@@ -313,6 +313,7 @@ test('every view renders, and text from files is escaped', async () => {
   assert.match(bp, /Calls by skill/);
   assert.match(bp, /<tr class="grp-row"><th colspan="11" class="mono">example-<\/th><\/tr>/);
   assert.match(bp, /\(no skill\)/);
+  assert.match(bp, /Token counting: 1 requests/);
   assert.match(bp, /example-text-to-tags<\/button> <span class="muted small"[^>]*>no SKILL\.md/);
   assert.ok(bp.includes('&lt;b&gt;svc&lt;/b&gt;') && !bp.includes('<b>svc</b>'), 'a client name is escaped');
   t.ui.sel = `llm:${bdir}|@example-text-to-summary`;

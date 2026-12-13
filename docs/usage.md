@@ -113,6 +113,8 @@ Each file is JSON lines, oldest first, and grows at the end. A line is a call wh
 
 A call **failed** when it was not refused and was aborted, or has status `0` or `400` or more.
 
+A request whose `path` ends in `/tokenize` or `/detokenize` (after any prefix, such as `/v1/tokenize`) only counts tokens and is not an LLM call. It is left out of every number below, runs included, and shown only as a count under **Calls by skill**. A record without `path` counts as a call.
+
 ### What is shown
 
 The files are read directly and read-only, so the program writing them need not be running: everything there the first time, then only what was added, at most every 20 seconds while the page asks. docket-skills keeps daily counts per skill, prompt version and client, and a summary of the 5,000 most recent runs, in `data/usage/`, so the numbers stay when old files are deleted. No prompt or reply is kept.

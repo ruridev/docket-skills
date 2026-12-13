@@ -10,7 +10,7 @@ import { dayOf, daysOf } from './usage.js';
 
 export const FORMAT = 'llm-call-records';
 export const VERSION = 1;
-const STORE_VERSION = 1;
+const STORE_VERSION = 2; // 2: token-counting requests are counted apart (version 1 stores are read again)
 const MAX_RUNS = 5000; // the most recent runs are kept
 const MAX_FILES = 2000; // per project
 const CHUNK = 4 * 1024 * 1024;
@@ -78,12 +78,21 @@ export const failed = (c) => !c.refused && (c.aborted === true || c.status === 0
 
 const str = (v, max = 120) => (typeof v === 'string' && v ? v.slice(0, max) : '');
 const num = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
-const emptyStore = (dir) => ({ v: STORE_VERSION, dir, files: {}, days: {}, runs: {} });
+const emptyStore = (dir) => ({ v: STORE_VERSION, dir, files: {}, days: {}, runs: {}, counting: {} });
+
+/** A request that only counts or turns tokens back into text (path ending in /tokenize or /detokenize) is not an LLM call. */
+export const isTokenCounting = (rec) => typeof rec.path === 'string' && /(^|\/)(de)?tokenize$/.test(rec.path.split('?')[0]);
 const bucketOf = (ms) => (ms <= 1 ? 0 : Math.ceil(Math.log(ms) / STEP));
 
 /** Adds one call record to the daily counts and its run. Exported for tests. */
 export function addCall(store, rec) {
   const t = Date.parse(rec.t);
+  if (isTokenCounting(rec)) { // counted apart, in no other number
+    const d = dayOf(t);
+    store.counting ||= {};
+    store.counting[d] = (store.counting[d] || 0) + 1;
+    return;
+  }
   const day = dayOf(t);
   const name = str(rec.skillName, 80) || (rec.skill ? str(rec.skill, 80).replace(/@[^@]*$/, '') : '');
   const version = str(rec.skillVersion, 40);
@@ -249,7 +258,7 @@ function numbers(a) {
  * skill to the SKILL.md of the same name in the Agent Skills folder. Exported for tests.
  */
 export function summarizeCalls(store, { range = '30d', items = [], today } = {}) {
-  const days = daysOf(range, { days: store.days }, today);
+  const days = daysOf(range, { days: { ...store.counting, ...store.days } }, today);
   const first = days[0];
   const last = days[days.length - 1];
   const per = new Map();
@@ -297,5 +306,6 @@ export function summarizeCalls(store, { range = '30d', items = [], today } = {})
       },
     };
   }).sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name));
-  return { range, first, last, total: numbers(total), skills };
+  const tokenCounting = days.reduce((a, d) => a + (store.counting?.[d] || 0), 0);
+  return { range, first, last, total: numbers(total), tokenCounting, skills };
 }

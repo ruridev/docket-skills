@@ -924,7 +924,7 @@ function renderLlm(box, sel) {
     ${byPrefix(b.skills, (x) => x.name).map(([pre, l]) => (pre ? `<tr class="grp-row"><th colspan="11" class="mono">${esc(pre)}-</th></tr>` : '') + rows(l)).join('')}
   </tbody></table></div>` : `<div class="empty-d">${esc(tr('llmNone'))}</div>`;
   box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line"><h1>${esc(tr('llmBySkill'))}</h1>${tag}<span class="mark" data-tip="${esc(tr('llmPageHelp', { dir: b.dir }))}">${INFO_ICON}</span></div></div></div>
-    ${llmNotice(b)}${llmNumbers(b.total)}${body}`;
+    ${llmNotice(b)}${llmNumbers(b.total)}${b.tokenCounting ? `<p class="small muted m0" data-tip="${esc(tr('llmTokenCountingTip'))}">${esc(tr('llmTokenCounting', { n: fmtN(b.tokenCounting) }))}</p>` : ''}${body}`;
 }
 
 // ---------- usage ----------
