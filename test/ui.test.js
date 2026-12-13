@@ -21,6 +21,9 @@ before(async () => {
   writeTree(agentDir, {
     'opencode/skills/brief/SKILL.md': '---\nname: brief\ndescription: Brief.\n---\n',
     'hermes/skills/study-notes/SKILL.md': '---\nname: study-notes\ndescription: <b>Notes</b>\n---\n',
+    // Two skills of one owner in the Agent Skills folder
+    'agentskills/example-text-to-summary/SKILL.md': '---\nname: example-text-to-summary\ndescription: Summarize.\n---\n',
+    'agentskills/example-text-to-title/SKILL.md': '---\nname: example-text-to-title\ndescription: Title.\n---\n',
     'hermes/runs/notes-app/r.jsonl': `${JSON.stringify({ type: 'docket-run', v: 1, app: 'notes-app', agent: 'hermes', skills: ['study-notes'], model: 'local', prompt: 'p', startedAt: new Date().toISOString() })}\n`,
   });
   s = await startServer({ claudeDir: h.claudeDir, claudeJson: h.claudeJson, agentDir });
@@ -47,12 +50,13 @@ test('every view renders, and text from files is escaped', async () => {
   const { document, els } = fakeDom();
   const store = new Map();
   const asked = []; // the API paths the page asked for
+  const pending = new Set(); // requests the page has not had an answer to yet
   const ctx = {
     document, console, URLSearchParams, setTimeout: () => 0, clearTimeout: () => {},
     navigator: { language: 'en' },
     localStorage: { getItem: (k) => (k === 'docket-token' ? s.token : store.get(k) ?? null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
     location: { reload() {} },
-    fetch: (p, opts = {}) => { asked.push(p); return fetch(s.base + p, { ...opts, headers: { ...opts.headers, Cookie: s.cookie } }); },
+    fetch: (p, opts = {}) => { asked.push(p); const f = fetch(s.base + p, { ...opts, headers: { ...opts.headers, Cookie: s.cookie } }); pending.add(f); f.catch(() => {}).finally(() => pending.delete(f)); return f; },
     window: {},
   };
   ctx.window = ctx;
@@ -61,7 +65,7 @@ test('every view renders, and text from files is escaped', async () => {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'web', 'i18n.js'), 'utf8'), ctx);
   const app = fs.readFileSync(path.join(ROOT, 'web', 'app.js'), 'utf8')
     // let the test call into the app
-    + '\nwindow.__t = { ui, render, loadWfInfo, renderWfEditor, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, openWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, onPick, pickOne, loadMeasure, measureHtml, openToggle, openProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; }, setFlows(v) { flows = v; }, setLive(v) { live = v; } };';
+    + '\nwindow.__t = { get usage() { return usage; }, ui, render, loadWfInfo, renderWfEditor, renderDetail, renderSide, loadInventory, loadUsage, loadFlows, openPeek, closePeek, startWorkflow, openWorkflow, onWfInput, runPreview, openWfSave, doSaveWorkflow, loadRuns, runsHtml, loadLive, onPick, pickOne, loadMeasure, measureHtml, openToggle, openProjects, registerProjects, openDisable, openSettings, renderSettings, get inv() { return inv; }, get modal() { return modal; }, setFlows(v) { flows = v; }, setLive(v) { live = v; } };';
   vm.runInContext(app, ctx);
   const t = ctx.window.__t;
   await t.loadInventory();
@@ -281,9 +285,57 @@ test('every view renders, and text from files is escaped', async () => {
   t.renderDetail();
   assert.match(els.get('detail').innerHTML, /<td>Hermes<\/td><td>notes-app<\/td>/);
   assert.ok(!els.get('detail').innerHTML.includes('<b>Notes</b>'));
+
+  // Declared LLM call records: in the project's group, the calls by skill, one skill, and the section on a linked skill's page
+  const at = new Date().toISOString();
+  const rec = (e) => ({ v: 1, kind: 'call', id: `c${Math.random()}`, t: at, ms: 1200, client: '<b>svc</b>', model: 'local', path: '/v1/chat/completions', status: 200, aborted: false, tokensIn: 10, tokensOut: 5, ...e });
+  const calls = [rec({ skill: 'example-text-to-summary', skillName: 'example-text-to-summary', skillVersion: 'sha256:0123456789abcdef', run: 'r1' }), rec({ skill: 'example-text-to-summary@next', skillName: 'example-text-to-summary', skillLabel: 'next', skillVersion: 'sha256:fedcba9876543210', status: 500, run: 'r1' }), rec({ skill: 'example-text-to-tags', skillName: 'example-text-to-tags' }), rec({ path: '/tokenize' })];
+  const now = new Date();
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const llmDir = tmpDir('calls-project');
+  writeTree(llmDir, { 'call-records.json': { format: 'llm-call-records', version: 1, files: ['data/calls-*.jsonl'] }, [`data/calls-${day}.jsonl`]: calls.map((c) => JSON.stringify(c)).join('\n') + '\n' });
+  await t.openProjects();
+  await t.registerProjects([llmDir]);
+  for (let i = 0; i < 40 && t.usage?.calls?.[0]?.total?.calls !== 4; i++) { await t.loadUsage(); await new Promise((r) => setTimeout(r, 50)); }
+  assert.equal(t.usage.calls[0].total.calls, 4);
+  const bdir = t.usage.calls[0].dir;
+  t.ui.sel = '';
+  t.ui.open[`p:${bdir}`] = true;
+  t.ui.open.agentskills = true;
+  t.renderSide();
+  const side = els.get('side').innerHTML;
+  assert.match(side, /LLM calls 4/);
+  assert.match(side, /data-group="agentskills"[^]*<div class="sub mono">example-<\/div>[^]*example-text-to-summary/, 'the Agent Skills folder grouped by prefix');
+  assert.ok(side.includes(`data-sel="llm:${bdir}|@example-text-to-tags"`));
+  t.ui.sel = `llm:${bdir}|`;
+  t.renderDetail();
+  let bp = els.get('detail').innerHTML;
+  assert.match(bp, /Calls by skill/);
+  assert.match(bp, /<tr class="grp-row"><th colspan="11" class="mono">example-<\/th><\/tr>/);
+  assert.match(bp, /\(no skill\)/);
+  assert.match(bp, /example-text-to-tags<\/button> <span class="muted small"[^>]*>no SKILL\.md/);
+  assert.ok(bp.includes('&lt;b&gt;svc&lt;/b&gt;') && !bp.includes('<b>svc</b>'), 'a client name is escaped');
+  t.ui.sel = `llm:${bdir}|@example-text-to-summary`;
+  t.ui.folds.add('llmVersions');
+  t.renderDetail();
+  bp = els.get('detail').innerHTML;
+  assert.match(bp, /Open SKILL\.md/);
+  assert.match(bp, /<td title="sha256:fedcba9876543210">fedcba98<\/td><td>@next<\/td><td>1<\/td>/);
+  assert.match(bp, /<td title="sha256:0123456789abcdef">01234567<\/td><td>no label<\/td>/);
+  assert.match(bp, /1 runs · 2 calls per run/);
+  // The skill's own page has an LLM calls section, and its calls count in the list
+  const own = t.inv.items.find((i) => i.source === 'agentskills' && i.name === 'example-text-to-summary');
+  t.ui.sel = own.id;
+  t.renderDetail();
+  assert.match(els.get('detail').innerHTML, /class="llm-sec"[^]*LLM calls[^]*50%/);
+  t.renderSide();
+  assert.match(els.get('side').innerHTML, new RegExp(`data-sel="${own.id}"[^]*?class="cbar" data-tip="Calls 2"`));
+
   t.openSettings();
   for (const pane of ['theme', 'lang', 'prices', 'agentRuns', 'restore', 'account']) { t.modal.pane = pane; t.modal.prices = { models: {} }; t.modal.restore = { skills: [], snapshots: [] }; t.modal.agentRuns = { value: { opencodeRuns: '"><x>', hermesRuns: '' }, defaults: { opencode: '/tmp/oc', hermes: '/tmp/h' } }; t.renderSettings(); }
   t.modal.pane = 'agentRuns';
   t.renderSettings();
   assert.ok(!els.get('modal').innerHTML.includes('"><x>'), 'a folder setting is escaped');
+  // The page's last requests (such as the signed-in name) end before the server stops
+  while (pending.size) await Promise.allSettled([...pending]);
 });

@@ -427,8 +427,8 @@ export function daysOf(range, totals, today = dayOf(Date.now())) {
  * skill:<name> and cmd:<name> go by the
  * name the item is called with, preferring your own over a project's over a plugin's.
  */
-// Skills only OpenCode or Hermes load, from their own folders
-export const AGENT_SOURCES = new Set(['opencode', 'hermes']);
+// Skills Claude Code doesn't load: OpenCode's and Hermes' own, and the shared Agent Skills folder
+export const AGENT_SOURCES = new Set(['opencode', 'hermes', 'agentskills']);
 
 export function keyMatcher(all) {
   const items = all.filter((i) => !AGENT_SOURCES.has(i.source)); // Claude Code never loads an agent's own skills
@@ -467,7 +467,7 @@ export function keyMatcher(all) {
  */
 export function agentMatcher(items) {
   const skills = items.filter((i) => i.kind === 'skill');
-  const order = { hermes: { hermes: 0, user: 1, project: 2, plugin: 3, opencode: 4 }, opencode: { opencode: 0, user: 1, project: 2, plugin: 3, hermes: 4 } };
+  const order = { hermes: { hermes: 0, user: 1, project: 2, plugin: 3, opencode: 4, agentskills: 5 }, opencode: { opencode: 0, user: 1, project: 2, plugin: 3, hermes: 4, agentskills: 5 } };
   const cache = new Map();
   return (agent, name) => {
     const key = `${agent} ${name}`;

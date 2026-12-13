@@ -182,7 +182,8 @@ test('the server lists Hermes skills, counts the runs, and keeps the folders in 
     assert.deepEqual(u.data.items[notes.id].agents, { hermes: 1 });
 
     const g = await s.call('/api/settings');
-    assert.deepEqual(g.data.value, { opencodeRuns: '', hermesRuns: '', opencodeSkills: '' });
+    assert.deepEqual(g.data.value, { opencodeRuns: '', hermesRuns: '', opencodeSkills: '', agentSkills: '' });
+    assert.equal(g.data.defaults.agentSkills, path.join(agentDir, 'agentskills'));
     assert.equal(g.data.defaults.opencodeSkills, path.join(agentDir, 'opencode', 'skills'));
     assert.equal(g.data.defaults.hermes, path.join(agentDir, 'hermes', 'runs'));
     assert.equal((await s.call('/api/settings', { method: 'PUT', body: { opencodeRuns: 'relative/runs' } })).status, 400);

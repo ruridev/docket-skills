@@ -32,6 +32,7 @@ How to install and run docket-skills. For an overview, see the [README](../READM
 | `DOCKET_SKILLS_CLAUDE_JSON` | `~/.claude.json` | Claude Code's settings file in your home folder |
 | `DOCKET_SKILLS_OPENCODE_RUNS` | `~/.local/share/opencode/runs` | Default folder of OpenCode run records (**Settings › Agent folders** overrides it) |
 | `DOCKET_SKILLS_OPENCODE_SKILLS` | `$XDG_CONFIG_HOME/opencode/skills`, else `~/.config/opencode/skills` | Default OpenCode skills folder |
+| `DOCKET_SKILLS_AGENT_SKILLS` | `~/.agents/skills` | Default Agent Skills folder (**Settings › Agent folders** overrides it) |
 | `DOCKET_SKILLS_HERMES_RUNS` | `<Hermes home>/runs` | Default folder of Hermes run records; Hermes skills are read from `skills` next to it |
 
 To update, stop docket-skills, run `git pull` and start it again. Your data is in `data/`, which git does not track.

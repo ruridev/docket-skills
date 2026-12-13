@@ -111,6 +111,7 @@ function renderSettings() {
         ? pricesHtml()
         : pane === 'agentRuns'
         ? agentRunsHtml()
+
         : pane === 'restore'
         ? restoreHtml()
         : `<h3>${esc(tr('account'))}</h3><p>${esc(tr('signedInAs', { name: modal.user || '' }))}</p>
@@ -149,13 +150,15 @@ async function savePrices() {
 }
 
 // Where the run records of OpenCode and Hermes are read from; empty is each agent's own place
-const RUN_FIELDS = [['opencodeRuns', 'opencode', 'runsOf', 'opencode'], ['hermesRuns', 'hermes', 'runsOf', 'hermes'], ['opencodeSkills', 'opencode', 'skillsOf', 'opencodeSkills']];
-const agentOwn = (it) => it.source === 'opencode' || it.source === 'hermes';
+const RUN_FIELDS = [['opencodeRuns', 'opencode', 'runsOf', 'opencode'], ['hermesRuns', 'hermes', 'runsOf', 'hermes'], ['opencodeSkills', 'opencode', 'skillsOf', 'opencodeSkills'], ['agentSkills', 'agentskills', 'agentSkillsDir', 'agentSkills']];
+// Skills Claude Code doesn't load: OpenCode's and Hermes' own, and the Agent Skills folder (~/.agents/skills)
+const OTHER_SOURCES = ['opencode', 'hermes', 'agentskills'];
+const agentOwn = (it) => OTHER_SOURCES.includes(it.source);
 function agentRunsHtml() {
   const a = modal.agentRuns;
   if (!a) return `<h3>${esc(tr('agentRuns'))}</h3><p>${esc(tr('loading'))}</p>`;
   return `<h3>${esc(tr('agentRuns'))}</h3><p>${esc(tr('agentRunsHelp'))}</p>
-    ${RUN_FIELDS.map(([k, agent, label, def]) => `<label class="field">${esc(tr(label, { agent: tr(`ag_${agent}`) }))}<input type="text" class="mono" data-runs="${k}" value="${esc(a.value[k])}" placeholder="${esc(a.defaults[def])}" spellcheck="false"></label>`).join('')}
+    ${RUN_FIELDS.map(([k, agent, label, def]) => `<label class="field">${esc(tr(label, { agent: tr(`ag_${agent}`) }))}<input type="text" class="mono" data-runs="${k}" value="${esc(a.value[k] || '')}" placeholder="${esc(a.defaults[def] || '')}" spellcheck="false"></label>`).join('')}
     <div><button class="btn btn-primary" type="button" data-act="saveAgentRuns">${esc(tr('save'))}</button></div>`;
 }
 
@@ -224,14 +227,14 @@ function groupsOf() {
   const plug = items.filter((i) => i.source === 'plugin');
   if (plug.length) groups.push({ key: 'plugin', label: tr('gPlugins'), items: plug });
   for (const p of inv.projects) groups.push({ key: `p:${p.path}`, label: tr('gProject', { name: items.find((i) => i.owner === p.path)?.ownerLabel || p.path.split(/[\\/]/).pop() }), items: items.filter((i) => i.owner === p.path) });
-  for (const agent of ['opencode', 'hermes']) {
+  for (const agent of OTHER_SOURCES) {
     const own = items.filter((i) => i.source === agent);
     if (own.length) groups.push({ key: agent, label: tr(`ag_${agent}`), items: own });
   }
   return groups;
 }
 // The maps draw Claude Code's setup: an agent's own skills are never called from it
-const claudeGroups = () => groupsOf().filter((g) => g.key !== 'opencode' && g.key !== 'hermes');
+const claudeGroups = () => groupsOf().filter((g) => !OTHER_SOURCES.includes(g.key));
 
 function matches(it) {
   if (ui.kind !== 'all' && it.kind !== ui.kind) return false;
@@ -243,7 +246,7 @@ function matches(it) {
 function sortRows(rows) {
   const s = (it) => statOf(it) || {};
   const by = {
-    calls: (a, b) => (s(b).n || 0) - (s(a).n || 0),
+    calls: (a, b) => nOf(b) - nOf(a),
     cost: (a, b) => (s(b).usd || 0) - (s(a).usd || 0),
     last: (a, b) => String(s(b).last || '').localeCompare(String(s(a).last || '')),
     name: () => 0,
@@ -297,15 +300,21 @@ function renderSide() {
     const found = g.items.flatMap((it) => diagsOf(it).filter((d) => d.level === 'err' || d.level === 'warn').map((d) => ({ d, it })));
     const alert = found.some((f) => f.d.level === 'err') ? 'err' : found.length ? 'warn' : '';
     const alertTip = alertText(found);
-    if (searching && !rows.length && !events.length) return '';
-    const max = Math.max(0, ...rows.map((it) => statOf(it)?.n || 0));
+    const llmRows = llmRowsHtml(g, searching);
+    if (searching && !rows.length && !events.length && !llmRows) return '';
+    const max = Math.max(0, ...rows.map(nOf));
+    const rowHtml = (it) => {
+      const st = statOf(it);
+      const n = nOf(it);
+      return `<button class="row-btn${ui.sel === it.id ? ' on' : ''}${isOff(it) ? ' off' : ''}${st && !n ? ' idle' : ''}" type="button" data-sel="${it.id}">${kindIcon(it.kind)}<span class="nm" title="${esc(it.invoke || it.name)}">${esc(it.name)}</span>${badgeOf(it)}${st ? callBar({ n }, max) : ''}</button>`;
+    };
+    // The Agent Skills folder holds the skills of many services, each name starting with its owner's prefix
+    const rowsHtml = g.key === 'agentskills' ? byPrefix(shown, (it) => it.name).map(([pre, l]) => (pre ? `<div class="sub mono">${esc(pre)}-</div>` : '') + l.map(rowHtml).join('')).join('') : shown.map(rowHtml).join('');
     return `<section class="grp-wrap" aria-label="${esc(g.label)}"><button class="grp" type="button" data-group="${esc(g.key)}" aria-expanded="${open}">${chev}<span class="grow">${esc(g.label)}</span><span class="n">${fmtN(total)}${events.length ? ` · hook ${fmtN(hooks.length)}` : ''}</span>${alert ? `<span class="badge ${alert}" data-tip="${esc(alertTip)}" aria-label="${esc(alertTip)}">!</span>` : ''}</button>
       ${open ? `<div class="grp-body">
-        ${shown.map((it) => {
-          const st = statOf(it);
-          return `<button class="row-btn${ui.sel === it.id ? ' on' : ''}${isOff(it) ? ' off' : ''}${st && !st.n ? ' idle' : ''}" type="button" data-sel="${it.id}">${kindIcon(it.kind)}<span class="nm" title="${esc(it.invoke || it.name)}">${esc(it.name)}</span>${badgeOf(it)}${callBar(st, max)}</button>`;
-        }).join('')}
+        ${rowsHtml}
         ${!searching && rows.length > TOP ? `<button class="more" type="button" data-more="${esc(g.key)}">${esc(ui.more[g.key] ? tr('showTop', { n: TOP }) : tr('showRest', { n: rows.length - TOP }))}</button>` : ''}
+        ${llmRows}
         ${overviewRows(g) ? `<div class="hook-sec"><div class="sub">${esc(tr('overview'))}</div>${overviewRows(g)}</div>` : ''}
         ${events.length ? `<div class="hook-sec"><div class="sub">${esc(tr('hookEvents'))}</div>${events.map(({ ev, n }) => `<button class="row-btn${ui.sel === `hook:${ev}` ? ' on' : ''}" type="button" data-sel="hook:${esc(ev)}">${kindIcon('hook')}<span class="nm">${esc(ev)}</span>${eventDot(hooks.filter((h) => h.event === ev))}<span class="c">${esc(tr('nHooks', { n }))}</span></button>`).join('')}</div>` : ''}
       </div>` : ''}</section>`;
@@ -343,10 +352,10 @@ function eventDot(hooks) {
 function overviewRows(g) {
   const row = (sel, icon, label) => `<button class="row-btn${ui.sel === sel ? ' on' : ''}" type="button" data-sel="${esc(sel)}">${icon}<span class="nm">${esc(label)}</span></button>`;
   const agents = g.items.filter((i) => i.kind === 'agent').length;
-  return (['plugin', 'opencode', 'hermes'].includes(g.key) ? '' : row(`ctx:${g.key}`, kindIcon('doc', ''), tr('ctxTitle')))
+  return (['plugin', ...OTHER_SOURCES].includes(g.key) ? '' : row(`ctx:${g.key}`, kindIcon('doc', ''), tr('ctxTitle')))
     + (agents ? row(`agents:${g.key}`, kindIcon('agent', ''), tr('agentsTitle', { n: fmtN(agents) })) : '');
 }
-const PAGE_SEL = /^(hook|ctx|agents):/;
+const PAGE_SEL = /^(hook|ctx|agents|llm):/;
 
 // ---------- detail ----------
 function renderDetail() {
@@ -358,6 +367,7 @@ function renderDetail() {
   if (ui.sel.startsWith('hook:')) return renderHookEvent(box, ui.sel.slice(5));
   if (ui.sel.startsWith('ctx:')) return renderContext(box, ui.sel.slice(4));
   if (ui.sel.startsWith('agents:')) return renderAgents(box, ui.sel.slice(7));
+  if (ui.sel.startsWith('llm:')) return renderLlm(box, ui.sel.slice(4));
   const it = byId(ui.sel);
   if (!it) {
     box.innerHTML = mapHtml();
@@ -664,8 +674,10 @@ function itemHtml(it, where) {
   if (it.kind === 'mcp') return head + mcpHtml(it);
   if (it.kind === 'agent') head += agentMetaHtml(it);
   const usageKind = it.kind !== 'doc';
+  const bs = llmOf(it);
   return head
     + (usageKind ? usageHtml(it) : '')
+    + (bs ? `<section class="llm-sec"><h2 class="sec-h">${esc(tr('llmTitle'))} <span class="tag">${esc(tr(`r_${ui.range}`))}</span></h2>${llmNotice(bs.b)}${llmSkillHtml(bs.x)}</section>` : '')
     + `<div class="cols">${relHtml(it)}${usageKind ? projHtml(it) : ''}</div>`
     + (usageKind ? fold('runTok', tr('byRun'), runTokHtml(it)) : '')
     + (usageKind ? fold('models', tr('byModel'), modelsHtml(it)) : '')
@@ -798,6 +810,121 @@ function renderAgents(box, key) {
     <div class="tbl-wrap"><table class="tbl agents"><thead><tr><th>${esc(tr('k_agent'))}</th><th>model</th><th>tools</th><th>${esc(tr('calls'))}</th></tr></thead><tbody>
     ${agents.map((it) => `<tr><td><button class="link-btn" type="button" data-sel="${it.id}">${esc(it.invoke || it.name)}</button>${isOff(it) ? ` <span class="badge">${esc(tr('off'))}</span>` : ''}</td><td class="mono">${esc(it.model || 'inherit')}</td><td class="mono${it.tools === null ? ' muted' : ''}">${esc(toolsText(it))}${it.disallowed?.length ? `<div class="muted">\u2212 ${esc(it.disallowed.join(', '))}</div>` : ''}</td><td>${fmtN(statOf(it)?.n || 0)}</td></tr>`).join('')}
     </tbody></table></div>`;
+}
+
+// ---------- LLM call records a project declares (call-records.json), per skill ----------
+// Names grouped by the prefix before their first hyphen, when two or more share it; the rest last
+function byPrefix(list, nameOf) {
+  const pre = (x) => { const n = nameOf(x) || ''; const i = n.indexOf('-'); return i > 0 ? n.slice(0, i) : ''; };
+  const count = {};
+  for (const x of list) count[pre(x)] = (count[pre(x)] || 0) + 1;
+  const groups = new Map();
+  for (const x of list) {
+    const k = count[pre(x)] > 1 ? pre(x) : '';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(x);
+  }
+  return [...groups].sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1));
+}
+// Added projects that declare LLM call records, each with its calls per skill
+const llmSrc = (dir) => usage?.calls?.find((b) => b.dir === dir) || null;
+const llmOf = (it) => {
+  if (it.kind !== 'skill') return null;
+  for (const b of usage?.calls || []) { const x = b.skills.find((y) => y.itemId === it.id); if (x) return { b, x }; }
+  return null;
+};
+// Calls in the list: Claude Code's, OpenCode's and Hermes', and the declared LLM calls of a skill they link
+const nOf = (it) => (statOf(it)?.n || 0) + (usage?.calls || []).reduce((a, b) => a + (b.skills.find((y) => y.itemId === it.id)?.calls || 0), 0);
+const share = (n, of) => (of ? `${(Math.round((n / of) * 1000) / 10).toLocaleString(lang)}%` : '\u2014');
+const fmtMs = (ms) => (ms == null ? '\u2014' : ms < 1000 ? `${ms} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : fmtDur(ms));
+// Pages: llm:<folder>| for every skill, llm:<folder>|@<name> for one (a path never holds |)
+const llmSel = (dir, name) => `llm:${dir}|${name == null ? '' : `@${name}`}`;
+const skillLabel = (name) => name || tr('llmNoSkill');
+
+// Inside the group of a project that declares call records: its skills by calls, and the table
+function llmRowsHtml(g, searching) {
+  if (!g.key.startsWith('p:')) return '';
+  const b = llmSrc(g.key.slice(2));
+  if (!b) return '';
+  const q = ui.q.trim().toLowerCase();
+  const skills = b.skills.filter((x) => !q || x.name.toLowerCase().includes(q));
+  if (searching && (!skills.length || (ui.kind !== 'all' && ui.kind !== 'skill'))) return '';
+  const key = `llm:${b.dir}`;
+  const shown = searching || ui.more[key] ? skills : skills.slice(0, TOP);
+  const max = Math.max(0, ...skills.map((x) => x.calls));
+  const row = (x) => `<button class="row-btn${ui.sel === llmSel(b.dir, x.name) ? ' on' : ''}" type="button" data-sel="${esc(llmSel(b.dir, x.name))}">${kindIcon('skill', '')}<span class="nm${x.name ? '' : ' muted'}" title="${esc(skillLabel(x.name))}">${esc(skillLabel(x.name))}</span>${x.failed ? `<span class="dot warn" data-tip="${esc(`${tr('llmFailed')} ${share(x.failed, x.calls)}`)}"></span>` : ''}${callBar({ n: x.calls }, max)}</button>`;
+  return `<div class="hook-sec"><div class="sub">${esc(tr('llmSection', { n: fmtN(b.total.calls) }))}${llmWhy(b) ? ` <span class="dot info" data-tip="${esc(llmWhy(b))}" aria-label="${esc(llmWhy(b))}"></span>` : ''}</div>
+      ${byPrefix(shown, (x) => x.name).map(([pre, l]) => (pre ? `<div class="sub mono">${esc(pre)}-</div>` : '') + l.map(row).join('')).join('')}
+      ${!searching && skills.length > TOP ? `<button class="more" type="button" data-more="${esc(key)}">${esc(ui.more[key] ? tr('showTop', { n: TOP }) : tr('showRest', { n: skills.length - TOP }))}</button>` : ''}
+      <button class="row-btn${ui.sel === llmSel(b.dir) ? ' on' : ''}" type="button" data-sel="${esc(llmSel(b.dir))}">${kindIcon('doc', '')}<span class="nm">${esc(tr('llmBySkill'))}</span></button></div>`;
+}
+
+// A quiet line when the records can't be read, and one when they are in a newer format
+const llmWhy = (b) => ({ unsupported: tr('llmUnsupported', { format: b.format || '?', version: b.version || '?' }), invalid: tr('llmInvalid'), outside: tr('llmOutside'), nofiles: tr('llmNoFiles'), unreadable: tr('llmUnreadable'), none: tr('llmNone') })[b.error] || '';
+function llmNotice(b) {
+  const why = llmWhy(b);
+  return (why ? `<div class="notice"><span>${esc(why)}</span></div>` : '')
+    + (b.reading ? `<div class="notice"><span>${esc(tr('llmReading'))}</span></div>` : '');
+}
+
+function llmNumbers(x) {
+  const big = (v, label, tip) => `<div class="big-n"${tip ? ` data-tip="${esc(tip)}"` : ''}><strong>${esc(v)}</strong><span>${esc(label)}</span></div>`;
+  const clients = x.clients.map((c) => `${c.name}: ${fmtN(c.n)}`).join('\n');
+  return `<section class="usage-row">
+    ${big(fmtN(x.calls), tr('kCalls', { range: tr(`r_${ui.range}`) }), clients)}
+    ${big(`${fmtTok(x.tokensIn)} / ${fmtTok(x.tokensOut)}`, tr('llmTokens'), tr('llmTokensTip', { i: x.avgIn == null ? '\u2014' : fmtN(x.avgIn), o: x.avgOut == null ? '\u2014' : fmtN(x.avgOut) }))}
+    ${big(`${fmtMs(x.avgMs)} / ${fmtMs(x.p95Ms)}`, tr('llmTime'), tr('llmTimeTip'))}
+    ${big(share(x.refused, x.calls), tr('llmRefused'), tr('llmRefusedTip'))}
+    ${big(share(x.failed, x.calls), tr('llmFailed'), tr('llmFailedTip'))}
+  </section>`;
+}
+
+// One skill: its numbers, the versions of its prompt side by side, its clients and its runs
+function llmSkillHtml(x) {
+  const labels = (l) => l.map((y) => (y.label ? `@${y.label}` : tr('llmNoLabel'))).join(', ');
+  const day = (d) => fmtDay(`${d}T12:00:00`);
+  const versions = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(tr('llmVersion'))}</th><th>${esc(tr('llmLabels'))}</th><th>${esc(tr('calls'))}</th><th>${esc(tr('llmAvgIn'))}</th><th>${esc(tr('llmAvgOut'))}</th><th>${esc(tr('llmAvg'))}</th><th>p95</th><th>${esc(tr('llmRefused'))}</th><th>${esc(tr('llmFailed'))}</th><th>${esc(tr('llmSeen'))}</th></tr></thead><tbody>
+    ${x.versions.map((v) => `<tr><td title="${esc(v.version)}">${esc(v.version ? v.version.replace(/^sha256:/, '').slice(0, 8) : tr('llmNotAssembled'))}</td><td>${esc(labels(v.labels))}</td><td>${fmtN(v.calls)}</td><td>${v.avgIn == null ? '\u2014' : fmtN(v.avgIn)}</td><td>${v.avgOut == null ? '\u2014' : fmtN(v.avgOut)}</td><td>${esc(fmtMs(v.avgMs))}</td><td>${esc(fmtMs(v.p95Ms))}</td><td>${share(v.refused, v.calls)}</td><td>${share(v.failed, v.calls)}</td><td>${esc(`${day(v.first)} \u2013 ${day(v.last)}`)}</td></tr>`).join('')}
+  </tbody></table></div>`;
+  const cmax = Math.max(1, ...x.clients.map((c) => c.n));
+  const clients = `<section class="panel"><h3>${esc(tr('llmClients'))}</h3>${x.clients.slice(0, 8).map((c) => `<div class="hbar"><span class="nm mono" title="${esc(c.name)}">${esc(c.name)}</span><span class="track"><i style="width:${(c.n / cmax) * 100}%"></i></span><span class="c">${fmtN(c.n)}</span></div>`).join('') || '<span class="muted small">\u2014</span>'}</section>`;
+  const r = x.runs;
+  const runs = `<section class="panel"><h3>${esc(tr('llmRuns'))} <span class="mark" data-tip="${esc(tr('llmRunsHelp'))}">${INFO_ICON}</span></h3>${r.n ? `<div class="small">${esc(tr('llmRunsLine', { n: fmtN(r.n), calls: (Math.round(r.avgCalls * 10) / 10).toLocaleString(lang), time: fmtMs(r.avgMs), failed: share(r.failed, r.n) }))}</div>` : '<span class="muted small">\u2014</span>'}</section>`;
+  const when = (iso) => new Date(iso).toLocaleString(lang, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const recent = r.recent.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(tr('runStart'))}</th><th>${esc(tr('runTime'))}</th><th>${esc(tr('calls'))}</th><th>${esc(tr('llmSkills'))}</th><th>${esc(tr('llmClient'))}</th><th>${esc(tr('llmFailed'))}</th></tr></thead><tbody>
+    ${r.recent.map((y) => `<tr><td>${esc(when(y.at))}</td><td>${esc(fmtMs(y.ms))}</td><td>${fmtN(y.n)}</td><td class="mono">${esc(y.skills.map((k) => `${skillLabel(k.name)}${k.n > 1 ? ` \u00d7${k.n}` : ''}`).join(', '))}</td><td class="mono">${esc(y.client)}</td><td>${y.failed ? fmtN(y.failed) : ''}</td></tr>`).join('')}
+  </tbody></table></div>` : '';
+  return llmNumbers(x)
+    + fold('llmVersions', tr('llmVersions'), `<p class="small muted">${esc(tr('llmVersionsHelp'))}</p>${versions}`)
+    + `<div class="cols">${clients}${runs}</div>`
+    + (recent ? fold('llmRecent', tr('llmRecent'), recent) : '');
+}
+
+function renderLlm(box, sel) {
+  const cut = sel.lastIndexOf('|');
+  const b = llmSrc(sel.slice(0, cut));
+  sel = sel.slice(cut + 1);
+  const tag = `<span class="tag">${esc(tr('llmTitle'))}</span><span class="tag">${esc(tr(`r_${ui.range}`))}</span>`;
+  if (!b) { box.innerHTML = `<div class="empty-d">${esc(tr('llmOff'))}</div>`; return; }
+  if (sel.startsWith('@')) {
+    const name = sel.slice(1);
+    const x = b.skills.find((y) => y.name === name);
+    const it = x?.itemId && byId(x.itemId);
+    box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line"><h1 class="${name ? '' : 'muted'}">${esc(skillLabel(name))}</h1>${tag}
+        ${it ? `<button class="btn btn-sm" type="button" data-sel="${it.id}">${esc(tr('llmOpenSkill'))}</button>` : name ? `<span class="tag" data-tip="${esc(tr('llmNoFileTip'))}">${esc(tr('llmNoFile'))}</span>` : ''}</div>
+        ${it?.description ? `<p class="desc">${esc(it.description)}</p>` : ''}</div></div>
+      ${llmNotice(b)}${x ? llmSkillHtml(x) : `<div class="empty-d">${esc(tr('llmNone'))}</div>`}`;
+    return;
+  }
+  const rows = (l) => l.map((x) => {
+    const it = x.itemId && byId(x.itemId);
+    return `<tr><td><button class="link-btn${x.name ? '' : ' muted'}" type="button" data-sel="${esc(llmSel(b.dir, x.name))}">${esc(skillLabel(x.name))}</button>${it ? '' : x.name ? ` <span class="muted small" data-tip="${esc(tr('llmNoFileTip'))}">${esc(tr('llmNoFile'))}</span>` : ''}</td><td>${fmtN(x.calls)}</td><td>${fmtTok(x.tokensIn)}</td><td>${fmtTok(x.tokensOut)}</td><td>${esc(fmtMs(x.avgMs))}</td><td>${esc(fmtMs(x.p95Ms))}</td><td>${share(x.refused, x.calls)}</td><td>${share(x.failed, x.calls)}</td><td class="mono">${esc(x.clients.slice(0, 3).map((c) => c.name).join(', '))}${x.clients.length > 3 ? ` +${x.clients.length - 3}` : ''}</td><td>${fmtN(x.runs.n)}</td><td>${fmtN(x.versions.filter((v) => v.version).length) || ''}</td></tr>`;
+  }).join('');
+  const body = b.skills.length ? `<div class="tbl-wrap"><table class="tbl llm"><thead><tr><th>${esc(tr('k_skill'))}</th><th>${esc(tr('calls'))}</th><th>${esc(tr('tIn'))}</th><th>${esc(tr('tOut'))}</th><th>${esc(tr('llmAvg'))}</th><th>p95</th><th>${esc(tr('llmRefused'))}</th><th>${esc(tr('llmFailed'))}</th><th>${esc(tr('llmClients'))}</th><th>${esc(tr('llmRuns'))}</th><th>${esc(tr('llmVersionsN'))}</th></tr></thead><tbody>
+    ${byPrefix(b.skills, (x) => x.name).map(([pre, l]) => (pre ? `<tr class="grp-row"><th colspan="11" class="mono">${esc(pre)}-</th></tr>` : '') + rows(l)).join('')}
+  </tbody></table></div>` : `<div class="empty-d">${esc(tr('llmNone'))}</div>`;
+  box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line"><h1>${esc(tr('llmBySkill'))}</h1>${tag}<span class="mark" data-tip="${esc(tr('llmPageHelp', { dir: b.dir }))}">${INFO_ICON}</span></div></div></div>
+    ${llmNotice(b)}${llmNumbers(b.total)}${body}`;
 }
 
 // ---------- usage ----------
@@ -1388,7 +1515,7 @@ async function loadUsage() {
   if (ui.view === 'list') renderDetail();
   if (ui.peek) renderPeek();
   // While the history is being read, check again soon
-  if (usage?.progress?.running) usageTimer = setTimeout(loadUsage, 1500);
+  if (usage?.progress?.running || usage?.calls?.some((b) => b.reading)) usageTimer = setTimeout(loadUsage, 1500);
 }
 
 // ---------- links ----------
@@ -1529,6 +1656,7 @@ async function openProjects() {
 
 function setupText(h) {
   const parts = [];
+  if (h.calls) parts.push(tr(h.calls.ok ? 'llmDeclared' : 'llmBadDeclaration'));
   if (h.skills) parts.push(`.claude/skills ${h.skills}`);
   if (h.agents) parts.push(`agents ${h.agents}`);
   if (h.commands) parts.push(`commands ${h.commands}`);
@@ -1551,7 +1679,7 @@ function renderProjects() {
       ${reg.length ? `<p class="m0 muted hint">${esc(tr('projRemoveHelp'))}</p>
       <div class="cands">${reg.map((p) => {
         const setup = setupOf.get(p.path);
-        return `<div class="cand"><span class="grow"><span class="mono">${esc(p.path)}</span><span class="small muted">${esc(setup ? setupText(setup) : '')}</span></span>
+        return `<div class="cand"><span class="grow"><span class="mono">${esc(p.path)}</span><span class="small muted">${esc(setup ? setupText(setup) : p.calls ? setupText({ docs: [], calls: p.calls }) : '')}</span></span>
           <button class="btn btn-sm" type="button" data-unreg="${esc(p.path)}">${esc(tr('unregister'))}</button></div>`;
       }).join('')}</div>` : `<p class="m0 muted">${esc(tr('nothingYet'))}</p>`}
       <h3>${esc(tr('projCandidates'))}</h3>
@@ -1575,6 +1703,7 @@ async function registerProjects(paths) {
   for (const p of paths) {
     const r = await api('/api/projects', { method: 'POST', body: { path: p } });
     if (!r.ok) { modal.error = tr(r.data.error === 'missing' ? 'errNoFolder' : 'errPath'); return renderProjects(); }
+    if (r.data.project?.calls) toast(tr(r.data.project.calls.ok ? 'llmAdded' : 'llmBadDeclaration'));
   }
   closeModal();
   await loadInventory();

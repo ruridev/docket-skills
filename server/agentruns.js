@@ -122,9 +122,12 @@ export async function readRun(file, { agent: fallbackAgent, app: fallbackApp }) 
   return run;
 }
 
-const LABEL = { opencode: 'OpenCode', hermes: 'Hermes' };
-/** Skills in an agent's own skills folder: <name>/SKILL.md, or <category>/<name>/SKILL.md (Hermes). */
-export function agentSkills(skillsDir, agent) {
+const LABEL = { opencode: 'OpenCode', hermes: 'Hermes', agentskills: 'Agent Skills' };
+/**
+ * Skills in an agent's own skills folder: <name>/SKILL.md, or <category>/<name>/SKILL.md (Hermes).
+ * source 'agentskills' is the shared Agent Skills folder (~/.agents/skills), which has no categories.
+ */
+export function agentSkills(skillsDir, agent, { nested = agent !== 'agentskills' } = {}) {
   const out = [];
   const readHead = (file) => { try { return fs.readFileSync(file, 'utf8').slice(0, 16 * 1024); } catch { return ''; } };
   const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort(); } catch { return []; } };
@@ -142,7 +145,7 @@ export function agentSkills(skillsDir, agent) {
   };
   for (const a of dirs(skillsDir)) {
     const p = path.join(skillsDir, a);
-    if (!add(p, '')) for (const b of dirs(p)) add(path.join(p, b), a);
+    if (!add(p, '') && nested) for (const b of dirs(p)) add(path.join(p, b), a);
   }
   return out;
 }

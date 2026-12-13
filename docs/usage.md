@@ -32,8 +32,11 @@ What is read:
 | Projects you add | `.claude/skills`, `.claude/agents`, `.claude/commands`, hooks in `.claude/settings.json` and `settings.local.json`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/CLAUDE.md` |
 | OpenCode | its skills folder, by default `~/.config/opencode/skills` |
 | Hermes Agent | `skills/` in the Hermes home |
+| Agent Skills | `~/.agents/skills/<name>/SKILL.md`, the folder Codex and OpenCode read too |
 
-OpenCode and Hermes skills are listed in their own groups. Claude Code never loads them, so the connection map, checks, startup context and workflows leave them out.
+OpenCode, Hermes and Agent Skills skills are listed in their own groups, read-only. In **Agent Skills**, names that share a prefix before their first hyphen (`myapp-summary`, `myapp-tags`) are listed together under it.
+
+OpenCode and Hermes skills Claude Code never loads them, so the connection map, checks, startup context and workflows leave them out.
 
 When one added project's skills link to another's, they are listed once, under the project that holds the files.
 
@@ -72,6 +75,56 @@ Apps that run skills with OpenCode or Hermes Agent keep one `.jsonl` record per 
 Each skill a run used counts as one automated call, and the run's tokens go to its first skill. The app's name shows where projects do. An item's **Calls** tooltip splits calls by agent.
 
 If an agent is installed somewhere else, change its folders in **Settings › Agent folders**. A deleted record no longer counts.
+
+## LLM call records
+
+A project can declare that it keeps records of the LLM calls it makes or passes on, so that docket-skills shows them per skill. It does so with `call-records.json` in its root folder:
+
+```json
+{ "format": "llm-call-records", "version": 1, "files": ["data/calls-*.jsonl"] }
+```
+
+`files` lists the record files, relative to the project folder; `*` stands for any part of a file name (not of a folder name). A path that leads out of the project folder, or a link to a file outside it, is not read.
+
+Add the project with **Add projects** (type its path and press **Add**, or tick it in the list). When it is added or listed, docket-skills reads its `call-records.json`. Another format or version is shown as a short notice on the project, and nothing is read.
+
+### The format: llm-call-records, version 1
+
+Each file is JSON lines, oldest first, and grows at the end. A line is a call when it has `"kind": "call"` and `"v": 1`; every other line (other kinds, other versions, text that isn't JSON, a line still being written) is skipped. A call may have these fields; any of them may be missing, and others are ignored:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `t` | string | ISO 8601 time the call ended (a call without one is skipped) |
+| `id` | string | unique id of the call |
+| `ms` | integer | milliseconds the call took |
+| `client` | string | who made the call |
+| `model` | string | the model asked for |
+| `path` | string | the request path, such as `/v1/chat/completions` |
+| `status` | integer | the HTTP status the caller got; `0` for none |
+| `aborted` | boolean | the answer was cut short |
+| `refused` | string | the call was turned away before reaching the model, and why |
+| `skill` | string | the skill as named, possibly with a label: `name@label` |
+| `skillName` | string | the skill without its label |
+| `skillLabel` | string | the label |
+| `skillFile` | string | the prompt file used |
+| `skillVersion` | string | a name for the exact prompt text used, such as a hash |
+| `run` | string | an id shared by the calls of one piece of work |
+| `tokensIn`, `tokensOut` | integer | prompt and generated tokens |
+
+A call **failed** when it was not refused and was aborted, or has status `0` or `400` or more.
+
+### What is shown
+
+The files are read directly and read-only, so the program writing them need not be running: everything there the first time, then only what was added, at most every 20 seconds while the page asks. docket-skills keeps daily counts per skill, prompt version and client, and a summary of the 5,000 most recent runs, in `data/usage/`, so the numbers stay when old files are deleted. No prompt or reply is kept.
+
+The project's group in the list shows **LLM calls** with each skill and its calls, grouped by name prefix, and **Calls by skill** puts them in one table. For the chosen period, per skill:
+
+- **Calls**, **tokens in and out**, and **time** (`ms`) on average and at the 95th percentile (to within 5%). Refused calls have no time.
+- **Refused** and **failed** calls, each as a share of all calls.
+- **Clients**, and **runs**: the calls that share a `run`, from the first call's start (`t` minus `ms`) to the last call's end, with how many calls a run has, how long it takes and how many had a failed call.
+- **Versions of the prompt**: each `skillVersion` on its own row, with the labels it was called by (`name@next`), so a new prompt can be compared with the old one. Calls named `name@label` count under `name`.
+
+A skill with a folder of the same name in the Agent Skills folder links to its `SKILL.md`, and that skill's page has an **LLM calls** section.
 
 ## Agent tools
 

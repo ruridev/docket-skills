@@ -46,13 +46,15 @@ export class Projects {
   }
 }
 
-/** Folders to read OpenCode and Hermes run records and OpenCode skills from (data/settings.json); '' is the default. */
+/** data/settings.json: folders to read OpenCode and Hermes run records and other agents' skills from ('' is each one's own place). */
 export class Settings {
   constructor(dataDir) {
     this.file = path.join(dataDir, 'settings.json');
     const saved = readJson(this.file, {});
-    this.value = { opencodeRuns: '', hermesRuns: '', opencodeSkills: '' };
+    this.value = { opencodeRuns: '', hermesRuns: '', opencodeSkills: '', agentSkills: '' };
     for (const k of Object.keys(this.value)) if (typeof saved[k] === 'string') this.value[k] = saved[k];
+    // Keys this version no longer has (such as an older address setting) are dropped from the file
+    if (saved && typeof saved === 'object' && Object.keys(saved).some((k) => !(k in this.value))) writeJson(this.file, this.value);
   }
 
   get() { return { ...this.value }; }

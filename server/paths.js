@@ -30,4 +30,6 @@ export const AGENT_RUNS = {
   opencode: path.resolve(process.env.DOCKET_SKILLS_OPENCODE_RUNS || path.join(os.homedir(), '.local', 'share', 'opencode', 'runs')),
   hermes: path.resolve(process.env.DOCKET_SKILLS_HERMES_RUNS || path.join(hermesHome(), 'runs')),
   opencodeSkills: path.resolve(process.env.DOCKET_SKILLS_OPENCODE_SKILLS || opencodeSkills()),
+  // The user skills folder of the Agent Skills layout, which Codex and OpenCode read too
+  agentSkills: path.resolve(process.env.DOCKET_SKILLS_AGENT_SKILLS || path.join(os.homedir(), '.agents', 'skills')),
 };

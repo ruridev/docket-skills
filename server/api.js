@@ -4,7 +4,8 @@ import path from 'node:path';
 import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR, AGENT_RUNS } from './paths.js';
 import { Projects, Settings, readJson } from './store.js';
 import { AgentRuns, agentSkills } from './agentruns.js';
-import { scan, bodyOf } from './scan.js';
+import { CallRecords, declaration } from './callrecords.js';
+import { scan, bodyOf, idOf } from './scan.js';
 import { UsageIndex, summarize } from './usage.js';
 import { diagnose, relations, handWorkflows, startupContext } from './checks.js';
 import { findFlows, draftSkill } from './flows.js';
@@ -31,7 +32,10 @@ export function setupOf(dir) {
     mcp: fs.existsSync(path.join(dir, '.mcp.json')),
     docs: ['CLAUDE.md', 'AGENTS.md'].filter((f) => fs.existsSync(path.join(dir, f))),
   };
-  const any = found.skills || found.agents || found.commands || found.settings || found.mcp || found.docs.length;
+  // LLM call records it declares in call-records.json
+  const d = declaration(dir);
+  if (d) found.calls = d.error ? { error: d.error, format: d.format, version: d.version } : { ok: true };
+  const any = found.skills || found.agents || found.commands || found.settings || found.mcp || found.docs.length || found.calls;
   return any ? found : null;
 }
 
@@ -67,6 +71,17 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
   const roots = () => ({ opencode: settings.value.opencodeRuns || agentRoots.opencode, hermes: settings.value.hermesRuns || agentRoots.hermes });
   const agentRuns = new AgentRuns({ dataDir, roots });
   agentRuns.update();
+  // LLM call records, from each added project that declares them (call-records.json)
+  const callSources = new Map();
+  const callList = () => {
+    const dirs = projects.all().map((p) => p.path).filter((dir) => declaration(dir));
+    for (const dir of callSources.keys()) if (!dirs.includes(dir)) callSources.delete(dir);
+    for (const dir of dirs) if (!callSources.has(dir)) { const c = new CallRecords({ dataDir, dir, id: idOf('calls', dir) }); callSources.set(dir, c); c.update(); }
+    return [...callSources.values()];
+  };
+  callList();
+  // A project with what it declares about call records, for the page
+  const withCalls = (p) => { const d = declaration(p.path); return d ? { ...p, calls: d.error ? { error: d.error, format: d.format, version: d.version } : { ok: true } } : p; };
   let last = null; // the latest scan, for looking items up by id
   const usage = new UsageIndex({ claudeDir, dataDir });
   usage.update(); // the first read of the session history starts with the server
@@ -94,6 +109,7 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
     const agents = [
       ...agentSkills(settings.value.opencodeSkills || agentRoots.opencodeSkills, 'opencode'),
       ...agentSkills(path.join(path.dirname(roots().hermes), 'skills'), 'hermes'),
+      ...agentSkills(settings.value.agentSkills || agentRoots.agentSkills, 'agentskills'),
     ];
     last = { ...r, agents, diags: diagnose(r.items, r.plugins), refs: relations(r.items), hand, at: new Date().toISOString() };
     return last;
@@ -112,7 +128,7 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
 
     if (parts[0] === 'inventory' && m === 'GET') {
       const r = rescan();
-      return { status: 200, body: { items: all(r), plugins: r.plugins, diags: r.diags, refs: r.refs, projects: projects.all(), scannedAt: r.at } };
+      return { status: 200, body: { items: all(r), plugins: r.plugins, diags: r.diags, refs: r.refs, projects: projects.all().map(withCalls), scannedAt: r.at } };
     }
 
     // What loads before the first prompt: in any folder (owner=user) or in a registered project
@@ -139,11 +155,12 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
     if (parts[0] === 'usage' && parts.length === 1 && m === 'GET') {
       freshen();
       agentRuns.freshen();
+      for (const c of callList()) c.freshen();
       const range = ['7d', '30d', '90d', 'all'].includes(url.searchParams.get('range')) ? url.searchParams.get('range') : '30d';
       const prices = loadPrices(dataDir);
       const items = all(last || rescan());
       const s = summarize({ totals: usage.totals, items, range, prices, dollars, skillUsage: readJson(claudeJson, {}).skillUsage, open: openRuns(usage.files), agentRuns: agentRuns.list() });
-      return { status: 200, body: { ...s, progress: usage.progress, pricesAsOf: prices.asOf, priced: Object.keys(prices.models).length > 0 } };
+      return { status: 200, body: { ...s, calls: callList().map((c) => c.summary({ range, items })), progress: usage.progress, pricesAsOf: prices.asOf, priced: Object.keys(prices.models).length > 0 } };
     }
     if (parts[0] === 'flows' && parts.length === 1 && m === 'GET') {
       freshen();
@@ -272,10 +289,11 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
       await agentRuns.run;
       agentRuns.reset();
       agentRuns.update();
+      for (const c of callList()) { await c.run; c.reset(); c.update(); }
       return { status: 200, body: { ok: true } };
     }
 
-    // Where the run records of OpenCode and Hermes are read from
+    // Where the run records of OpenCode and Hermes and other agents' skills are read from
     if (parts[0] === 'settings' && parts.length === 1) {
       if (m === 'GET') return { status: 200, body: { value: settings.get(), defaults: agentRoots } };
       if (m === 'PUT') {
@@ -345,11 +363,11 @@ export function createApi({ readBody, claudeDir = CLAUDE_DIR, claudeJson = CLAUD
     }
 
     if (parts[0] === 'projects' && parts.length === 1) {
-      if (m === 'GET') return { status: 200, body: { projects: projects.all(), ...projectCandidates({ claudeDir, claudeJson, registered: projects.all().map((p) => p.path) }) } };
+      if (m === 'GET') return { status: 200, body: { projects: projects.all().map(withCalls), ...projectCandidates({ claudeDir, claudeJson, registered: projects.all().map((p) => p.path) }) } };
       if (m === 'POST') {
         const body = await readBody(req);
         const r = projects.add(body.path);
-        return r.error ? { status: 400, body: r } : { status: 200, body: r };
+        return r.error ? { status: 400, body: r } : { status: 200, body: { project: withCalls(r.project) } };
       }
       if (m === 'DELETE') {
         const body = await readBody(req);
