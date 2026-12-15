@@ -5,16 +5,28 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { declaration, declaredFiles, CallRecords, summarizeCalls, addCall, failed, isTokenCounting } from '../server/callrecords.js';
+import { callsOf, declaration, declaredFiles, CallRecords, summarizeCalls, addCall, failed, isTokenCounting } from '../server/callrecords.js';
 import { agentSkills } from '../server/agentruns.js';
 import { tmpDir, writeTree, startServer } from './helpers.js';
 import { makeHome } from './fixtures.js';
 
 let n = 0;
-const call = (e = {}) => ({ v: 1, kind: 'call', id: `id-${++n}`, t: '2026-12-10T10:00:00.000Z', ms: 1000, client: 'summarizer', model: 'local-7b', path: '/v1/chat/completions', status: 200, aborted: false, skill: 'example-text-to-summary', skillName: 'example-text-to-summary', tokensIn: 100, tokensOut: 20, ...e });
+const call = (e = {}) => ({ kind: 'call', id: `id-${++n}`, t: '2026-12-10T10:00:00.000Z', ms: 1000, client: 'summarizer', model: 'local-7b', path: '/v1/chat/completions', status: 200, aborted: false, skill: 'example-text-to-summary', skillName: 'example-text-to-summary', tokensIn: 100, tokensOut: 20, ...e });
 const sample = (t) => ({ v: 1, kind: 'sample', t, llm: { up: true }, memory: null });
-const lines = (...l) => l.map((x) => JSON.stringify(x)).join('\n') + '\n';
-const DECL = { format: 'llm-call-records', version: 1, files: ['logs/calls-*.jsonl'] };
+const nanos = (ms) => (Number.isFinite(ms) ? `${BigInt(ms) * 1_000_000n}` : 'not a time');
+const attr = (key, v) => (v === undefined ? null : { key, value: typeof v === 'number' ? { intValue: String(v) } : { stringValue: String(v) } });
+/** A call as one OTLP/JSON trace request, as a program writing OpenTelemetry traces would: the standard attributes only. */
+const otlp = (c) => ({ resourceSpans: [{ resource: { attributes: [attr('service.name', 'some-gateway')] }, scopeSpans: [{ scope: { name: 'gateway' }, spans: [{
+  traceId: c.run ?? 'f'.repeat(32), spanId: c.id, ...(c.run && { parentSpanId: '00f067aa0ba902b7' }), name: `chat ${c.model}`, kind: 3,
+  startTimeUnixNano: nanos(Date.parse(c.t) - (c.ms ?? 0)), endTimeUnixNano: nanos(Date.parse(c.t)),
+  attributes: [attr('gen_ai.request.model', c.model), attr('gen_ai.prompt.name', c.skillName), attr('gen_ai.prompt.version', c.skillVersion), attr('url.path', c.path),
+    attr('http.response.status_code', c.status), attr('user_agent.original', c.client), attr('gen_ai.usage.input_tokens', c.tokensIn), attr('gen_ai.usage.output_tokens', c.tokensOut),
+    ...(c.prompt ? [attr('gen_ai.input.messages', c.prompt)] : [])].filter(Boolean),
+  status: c.status >= 400 || c.status === 0 ? { code: 2, message: String(c.status) } : {},
+}] }] }] });
+// File contents: calls as trace requests, anything else as it is
+const lines = (...l) => l.map((x) => JSON.stringify(x?.kind === 'call' && x.v === undefined ? otlp(x) : x)).join('\n') + '\n';
+const DECL = { format: 'otlp-json', files: ['logs/calls-*.jsonl'] };
 
 /** A project that declares its call records, with the files given. */
 function declaring(files = {}, decl = DECL) {
@@ -26,8 +38,8 @@ function declaring(files = {}, decl = DECL) {
 test('the declaration: none, one this reads, another format or version, and a broken one', () => {
   assert.equal(declaration(tmpDir('plain')), null, 'no call-records.json: not a source');
   assert.deepEqual(declaration(declaring()), { files: ['logs/calls-*.jsonl'] });
-  assert.deepEqual(declaration(declaring({}, { ...DECL, version: 2 })), { error: 'unsupported', format: 'llm-call-records', version: '2' });
-  assert.deepEqual(declaration(declaring({}, { ...DECL, format: 'other-records' })), { error: 'unsupported', format: 'other-records', version: '1' });
+  assert.deepEqual(declaration(declaring({}, { format: 'llm-call-records', version: 1, files: DECL.files })), { error: 'unsupported', format: 'llm-call-records', version: '1' });
+  assert.deepEqual(declaration(declaring({}, { ...DECL, format: 'other-records' })), { error: 'unsupported', format: 'other-records', version: '' });
   assert.deepEqual(declaration(declaring({}, { ...DECL, files: [] })), { error: 'invalid' });
   const broken = tmpDir('broken');
   writeTree(broken, { 'call-records.json': '{ not json' });
@@ -49,18 +61,31 @@ test('files: * in a file name only, and never outside the project folder', () =>
   } catch (e) { if (e.code !== 'EPERM') throw e; } // Windows without the right to make links
 });
 
-test('a call fails when it was not refused and broke off, got no answer or an error status', () => {
-  assert.equal(failed(call()), false);
-  assert.equal(failed(call({ status: 500 })), true);
-  assert.equal(failed(call({ status: 0 })), true);
-  assert.equal(failed(call({ aborted: true })), true);
-  assert.equal(failed(call({ status: 503, refused: 'busy' })), false, 'refused is counted apart');
+test('a call failed when its span’s status is ERROR', () => {
+  const [ok] = callsOf(otlp(call()));
+  assert.equal(failed(ok), false);
+  for (const status of [500, 503, 0]) assert.equal(failed(callsOf(otlp(call({ status })))[0]), true, String(status));
 });
 
-test('reads only v1 call lines, skips everything else, then only what was added', async () => {
+test('a span is read by OpenTelemetry’s standard attributes; one with no model is not an LLM call', () => {
+  const [c] = callsOf(otlp(call({ id: 'a1b2', run: '4bf92f3577b34da6a3ce929d0e0e4736', skillVersion: 'sha256:abc', ms: 1500 })));
+  assert.deepEqual(c, {
+    t: '2026-12-10T10:00:00.000Z', id: 'a1b2', ms: 1500, client: 'summarizer', model: 'local-7b', path: '/v1/chat/completions', status: 200, failed: false,
+    skill: 'example-text-to-summary', skillName: 'example-text-to-summary', skillVersion: 'sha256:abc', run: '4bf92f3577b34da6a3ce929d0e0e4736', tokensIn: 100, tokensOut: 20,
+  });
+  assert.equal(callsOf(otlp(call())).at(0).run, undefined, 'a trace of its own (no parent) is no run');
+  const noModel = otlp(call());
+  noModel.resourceSpans[0].scopeSpans[0].spans[0].attributes = [];
+  assert.deepEqual(callsOf(noModel), []);
+  for (const x of [null, {}, { resourceSpans: 'x' }, { resourceSpans: [{ scopeSpans: [{ spans: [null] }] }] }]) assert.deepEqual(callsOf(x), []);
+});
+
+test('reads only the LLM call spans of trace lines, skips everything else, then only what was added', async () => {
+  const noModel = otlp(call());
+  noModel.resourceSpans[0].scopeSpans[0].spans[0].attributes = [];
   const dir = declaring({
-    'logs/calls-2026-12-09.jsonl': lines(sample('2026-12-09T10:00:00.000Z'), call({ t: '2026-12-09T10:00:01.000Z', prompt: 'SECRET-PROMPT', reply: 'SECRET-REPLY' }), { type: 'llm-up', t: '2026-12-09T10:00:02.000Z' }),
-    'logs/calls-2026-12-10.jsonl': lines(call(), call({ id: undefined }), { ...call(), v: 2 }, { ...call(), v: '1' }, { kind: 'call', t: '2026-12-10T10:00:03.000Z', ms: 5, client: 'old', status: 200 }, { ...call(), t: 'not a time' }) + 'not json\n{"v":1,"kind":"call","id":"cut',
+    'logs/calls-2026-12-09.jsonl': lines(sample('2026-12-09T10:00:00.000Z'), call({ t: '2026-12-09T10:00:01.000Z', prompt: 'SECRET-PROMPT' }), { type: 'llm-up', t: '2026-12-09T10:00:02.000Z' }),
+    'logs/calls-2026-12-10.jsonl': lines(call(), call({ id: undefined }), noModel, { v: 1, kind: 'call', t: '2026-12-10T10:00:03.000Z', model: 'm', status: 200 }, { ...call(), t: 'not a time' }) + 'not json\n{"resourceSpans":[{"scopeSpans":[{"spans":[{"spanId":"cut',
     'logs/other.jsonl': lines(call()),
   });
   const dataDir = tmpDir('data');
@@ -68,13 +93,13 @@ test('reads only v1 call lines, skips everything else, then only what was added'
   await cr.update();
   let s = cr.summary({ range: 'all', today: '2026-12-10' });
   assert.equal(s.error, null);
-  assert.equal(s.total.calls, 3, 'kind call and v 1 only (an id may be missing); the cut-off last line waits');
+  assert.equal(s.total.calls, 3, 'spans with a model only (an id may be missing); the cut-off last line waits');
   const stored = fs.readFileSync(path.join(dataDir, 'usage', 'calls-x.json'), 'utf8');
   assert.ok(!stored.includes('SECRET'), 'no prompt or reply is kept');
   assert.ok(!stored.includes('"id-1"'), 'no call list is kept, only counts');
 
   // The cut line is finished and a call added: only those are read
-  fs.appendFileSync(path.join(dir, 'logs', 'calls-2026-12-10.jsonl'), `-line","t":"2026-12-10T11:00:00.000Z","ms":10,"client":"c","status":200}\n${JSON.stringify(call({ t: '2026-12-10T11:00:01.000Z' }))}\n`);
+  fs.appendFileSync(path.join(dir, 'logs', 'calls-2026-12-10.jsonl'), `-line","endTimeUnixNano":"${nanos(Date.parse('2026-12-10T11:00:00.000Z'))}","attributes":[{"key":"gen_ai.request.model","value":{"stringValue":"m"}}]}]}]}]}\n${JSON.stringify(otlp(call({ t: '2026-12-10T11:00:01.000Z' })))}\n`);
   await cr.update();
   assert.equal(cr.summary({ range: 'all', today: '2026-12-10' }).total.calls, 5);
   await cr.update();
@@ -91,12 +116,12 @@ test('reads only v1 call lines, skips everything else, then only what was added'
 });
 
 test('a declaration this does not read is a notice; nothing is read and nothing fails', async () => {
-  const dir = declaring({ 'logs/calls-1.jsonl': lines(call()) }, { ...DECL, version: 2 });
+  const dir = declaring({ 'logs/calls-1.jsonl': lines(call()) }, { format: 'llm-call-records', version: 2, files: DECL.files });
   const cr = new CallRecords({ dataDir: tmpDir('data'), dir, id: 'y' });
   await cr.update();
   const s = cr.summary({ range: 'all', today: '2026-12-10' });
   assert.equal(s.error, 'unsupported');
-  assert.equal(s.version, '2');
+  assert.equal(s.format, 'llm-call-records');
   assert.equal(s.total.calls, 0);
   const out = new CallRecords({ dataDir: tmpDir('data'), dir: declaring({}, { ...DECL, files: ['../*.jsonl'] }), id: 'z' });
   await out.update();
@@ -112,7 +137,7 @@ test('per skill: calls, tokens, time, refused and failed shares, clients, versio
   for (let i = 0; i < 20; i++) addCall(store, call({ t: t(i), ms: i === 0 ? 10_000 : 1000, skillVersion: v1, skillFile: 'SKILL.md', run: `run-${i}` }));
   // version 2 under a label, from another client: one failed, one refused (no time, no tokens)
   addCall(store, call({ t: t(30), ms: 2000, skill: 'example-text-to-summary@next', skillLabel: 'next', skillVersion: v2, client: 'notes', run: 'run-0' }));
-  addCall(store, call({ t: t(31), ms: 3000, skill: 'example-text-to-summary@next', skillLabel: 'next', skillVersion: v2, client: 'notes', status: 500, tokensIn: undefined, tokensOut: undefined }));
+  addCall(store, call({ t: t(31), ms: 3000, skill: 'example-text-to-summary@next', skillLabel: 'next', skillVersion: v2, client: 'notes', status: 500, failed: true, tokensIn: undefined, tokensOut: undefined }));
   addCall(store, call({ t: t(32), ms: 1, skill: 'example-text-to-summary@next', skillLabel: 'next', skillVersion: v2, client: 'notes', status: 503, refused: 'busy', tokensIn: undefined, tokensOut: undefined }));
   // Another skill in run-0, and a call with no skill
   addCall(store, call({ t: t(33), skill: 'example-text-to-tags', skillName: 'example-text-to-tags', run: 'run-0' }));
@@ -210,7 +235,7 @@ test('the server: an added project that declares call records is read; one witho
   writeTree(agentDir, { 'agentskills/example-text-to-summary/SKILL.md': '---\nname: example-text-to-summary\ndescription: Summarize.\n---\nYou summarize.\n' });
   const now = new Date();
   const dir = declaring({ 'logs/calls-today.jsonl': lines(call({ t: now.toISOString(), skillVersion: 'sha256:aaaaaaaaaaaaaaaa', run: 'r1' }), call({ t: now.toISOString(), skill: 'example-text-to-tags', skillName: 'example-text-to-tags', run: 'r1' })) });
-  const newer = declaring({ 'logs/calls-today.jsonl': lines(call({ t: now.toISOString() })) }, { ...DECL, version: 2 });
+  const newer = declaring({ 'logs/calls-today.jsonl': lines(call({ t: now.toISOString() })) }, { format: 'llm-call-records', version: 1, files: DECL.files });
   const dataDir = tmpDir('data');
   writeTree(dataDir, { 'settings.json': { opencodeRuns: '' } });
   const s = await startServer({ claudeDir: h.claudeDir, claudeJson: h.claudeJson, agentDir, dataDir });

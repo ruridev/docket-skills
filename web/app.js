@@ -875,17 +875,15 @@ function llmNumbers(x) {
     ${big(fmtN(x.calls), tr('kCalls', { range: tr(`r_${ui.range}`) }), clients)}
     ${big(`${fmtTok(x.tokensIn)} / ${fmtTok(x.tokensOut)}`, tr('llmTokens'), tr('llmTokensTip', { i: x.avgIn == null ? '\u2014' : fmtN(x.avgIn), o: x.avgOut == null ? '\u2014' : fmtN(x.avgOut) }))}
     ${big(`${fmtMs(x.avgMs)} / ${fmtMs(x.p95Ms)}`, tr('llmTime'), tr('llmTimeTip'))}
-    ${big(share(x.refused, x.calls), tr('llmRefused'), tr('llmRefusedTip'))}
     ${big(share(x.failed, x.calls), tr('llmFailed'), tr('llmFailedTip'))}
   </section>`;
 }
 
 // One skill: its numbers, the versions of its prompt side by side, its clients and its runs
 function llmSkillHtml(x) {
-  const labels = (l) => l.map((y) => (y.label ? `@${y.label}` : tr('llmNoLabel'))).join(', ');
   const day = (d) => fmtDay(`${d}T12:00:00`);
-  const versions = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(tr('llmVersion'))}</th><th>${esc(tr('llmLabels'))}</th><th>${esc(tr('calls'))}</th><th>${esc(tr('llmAvgIn'))}</th><th>${esc(tr('llmAvgOut'))}</th><th>${esc(tr('llmAvg'))}</th><th>p95</th><th>${esc(tr('llmRefused'))}</th><th>${esc(tr('llmFailed'))}</th><th>${esc(tr('llmSeen'))}</th></tr></thead><tbody>
-    ${x.versions.map((v) => `<tr><td title="${esc(v.version)}">${esc(v.version ? v.version.replace(/^sha256:/, '').slice(0, 8) : tr('llmNotAssembled'))}</td><td>${esc(labels(v.labels))}</td><td>${fmtN(v.calls)}</td><td>${v.avgIn == null ? '\u2014' : fmtN(v.avgIn)}</td><td>${v.avgOut == null ? '\u2014' : fmtN(v.avgOut)}</td><td>${esc(fmtMs(v.avgMs))}</td><td>${esc(fmtMs(v.p95Ms))}</td><td>${share(v.refused, v.calls)}</td><td>${share(v.failed, v.calls)}</td><td>${esc(`${day(v.first)} \u2013 ${day(v.last)}`)}</td></tr>`).join('')}
+  const versions = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${esc(tr('llmVersion'))}</th><th>${esc(tr('calls'))}</th><th>${esc(tr('llmAvgIn'))}</th><th>${esc(tr('llmAvgOut'))}</th><th>${esc(tr('llmAvg'))}</th><th>p95</th><th>${esc(tr('llmFailed'))}</th><th>${esc(tr('llmSeen'))}</th></tr></thead><tbody>
+    ${x.versions.map((v) => `<tr><td title="${esc(v.version)}">${esc(v.version ? v.version.replace(/^sha256:/, '').slice(0, 8) : tr('llmNotAssembled'))}</td><td>${fmtN(v.calls)}</td><td>${v.avgIn == null ? '\u2014' : fmtN(v.avgIn)}</td><td>${v.avgOut == null ? '\u2014' : fmtN(v.avgOut)}</td><td>${esc(fmtMs(v.avgMs))}</td><td>${esc(fmtMs(v.p95Ms))}</td><td>${share(v.failed, v.calls)}</td><td>${esc(`${day(v.first)} \u2013 ${day(v.last)}`)}</td></tr>`).join('')}
   </tbody></table></div>`;
   const cmax = Math.max(1, ...x.clients.map((c) => c.n));
   const clients = `<section class="panel"><h3>${esc(tr('llmClients'))}</h3>${x.clients.slice(0, 8).map((c) => `<div class="hbar"><span class="nm mono" title="${esc(c.name)}">${esc(c.name)}</span><span class="track"><i style="width:${(c.n / cmax) * 100}%"></i></span><span class="c">${fmtN(c.n)}</span></div>`).join('') || '<span class="muted small">\u2014</span>'}</section>`;
@@ -919,10 +917,10 @@ function renderLlm(box, sel) {
   }
   const rows = (l) => l.map((x) => {
     const it = x.itemId && byId(x.itemId);
-    return `<tr><td><button class="link-btn${x.name ? '' : ' muted'}" type="button" data-sel="${esc(llmSel(b.dir, x.name))}">${esc(skillLabel(x.name))}</button>${it ? '' : x.name ? ` <span class="muted small" data-tip="${esc(tr('llmNoFileTip'))}">${esc(tr('llmNoFile'))}</span>` : ''}</td><td>${fmtN(x.calls)}</td><td>${fmtTok(x.tokensIn)}</td><td>${fmtTok(x.tokensOut)}</td><td>${esc(fmtMs(x.avgMs))}</td><td>${esc(fmtMs(x.p95Ms))}</td><td>${share(x.refused, x.calls)}</td><td>${share(x.failed, x.calls)}</td><td class="mono">${esc(x.clients.slice(0, 3).map((c) => c.name).join(', '))}${x.clients.length > 3 ? ` +${x.clients.length - 3}` : ''}</td><td>${fmtN(x.runs.n)}</td><td>${fmtN(x.versions.filter((v) => v.version).length) || ''}</td></tr>`;
+    return `<tr><td><button class="link-btn${x.name ? '' : ' muted'}" type="button" data-sel="${esc(llmSel(b.dir, x.name))}">${esc(skillLabel(x.name))}</button>${it ? '' : x.name ? ` <span class="muted small" data-tip="${esc(tr('llmNoFileTip'))}">${esc(tr('llmNoFile'))}</span>` : ''}</td><td>${fmtN(x.calls)}</td><td>${fmtTok(x.tokensIn)}</td><td>${fmtTok(x.tokensOut)}</td><td>${esc(fmtMs(x.avgMs))}</td><td>${esc(fmtMs(x.p95Ms))}</td><td>${share(x.failed, x.calls)}</td><td class="mono">${esc(x.clients.slice(0, 3).map((c) => c.name).join(', '))}${x.clients.length > 3 ? ` +${x.clients.length - 3}` : ''}</td><td>${fmtN(x.runs.n)}</td><td>${fmtN(x.versions.filter((v) => v.version).length) || ''}</td></tr>`;
   }).join('');
-  const body = b.skills.length ? `<div class="tbl-wrap"><table class="tbl llm"><thead><tr><th>${esc(tr('k_skill'))}</th><th>${esc(tr('calls'))}</th><th>${esc(tr('tIn'))}</th><th>${esc(tr('tOut'))}</th><th>${esc(tr('llmAvg'))}</th><th>p95</th><th>${esc(tr('llmRefused'))}</th><th>${esc(tr('llmFailed'))}</th><th>${esc(tr('llmClients'))}</th><th>${esc(tr('llmRuns'))}</th><th>${esc(tr('llmVersionsN'))}</th></tr></thead><tbody>
-    ${byPrefix(b.skills, (x) => x.name).map(([pre, l]) => (pre ? `<tr class="grp-row"><th colspan="11" class="mono">${esc(pre)}-</th></tr>` : '') + rows(l)).join('')}
+  const body = b.skills.length ? `<div class="tbl-wrap"><table class="tbl llm"><thead><tr><th>${esc(tr('k_skill'))}</th><th>${esc(tr('calls'))}</th><th>${esc(tr('tIn'))}</th><th>${esc(tr('tOut'))}</th><th>${esc(tr('llmAvg'))}</th><th>p95</th><th>${esc(tr('llmFailed'))}</th><th>${esc(tr('llmClients'))}</th><th>${esc(tr('llmRuns'))}</th><th>${esc(tr('llmVersionsN'))}</th></tr></thead><tbody>
+    ${byPrefix(b.skills, (x) => x.name).map(([pre, l]) => (pre ? `<tr class="grp-row"><th colspan="10" class="mono">${esc(pre)}-</th></tr>` : '') + rows(l)).join('')}
   </tbody></table></div>` : `<div class="empty-d">${esc(tr('llmNone'))}</div>`;
   box.innerHTML = `<div class="d-head"><div class="d-title"><div class="line"><h1>${esc(tr('llmBySkill'))}</h1>${tag}<span class="mark" data-tip="${esc(tr('llmPageHelp', { dir: b.dir }))}">${INFO_ICON}</span></div></div></div>
     ${llmNotice(b)}${llmNumbers(b.total)}${b.tokenCounting ? `<p class="small muted m0" data-tip="${esc(tr('llmTokenCountingTip'))}">${esc(tr('llmTokenCounting', { n: fmtN(b.tokenCounting) }))}</p>` : ''}${body}`;

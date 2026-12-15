@@ -1,16 +1,55 @@
-// LLM call records a project declares in call-records.json at its root:
-//   { "format": "llm-call-records", "version": 1, "files": ["data/calls-*.jsonl"] }
-// Each file is JSON lines; a line with "kind": "call" and "v": 1 is one call (fields in docs/usage.md).
-// The files are read directly and read-only. Keeps daily counts per skill, prompt version and client,
-// and a short summary per run: never prompts or replies.
+// LLM calls a project declares in call-records.json at its root, written as OpenTelemetry traces:
+//   { "format": "otlp-json", "files": ["data/traces-*.jsonl"] }
+// Each file is JSON lines, each line an OTLP/JSON ExportTraceServiceRequest (the body an OTLP/HTTP exporter sends to
+// /v1/traces). A span with gen_ai.request.model is one LLM call; only OpenTelemetry's standard attributes are read
+// (docs/usage.md). The files are read directly and read-only. Keeps daily counts per prompt, prompt version and
+// client, and a short summary per run: never prompts or replies.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, writeJson } from './store.js';
 import { dayOf, daysOf } from './usage.js';
 
-export const FORMAT = 'llm-call-records';
-export const VERSION = 1;
-const STORE_VERSION = 2; // 2: token-counting requests are counted apart (version 1 stores are read again)
+export const FORMAT = 'otlp-json';
+const STATUS_ERROR = 2;
+
+function valueOf(v) {
+  if (!v || typeof v !== 'object') return undefined;
+  if ('stringValue' in v) return v.stringValue;
+  if ('intValue' in v) return Number(v.intValue);
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('boolValue' in v) return v.boolValue;
+  return undefined;
+}
+const ms = (nanos) => { try { return Number(BigInt(nanos) / 1_000_000n); } catch { return NaN; } };
+
+/**
+ * The LLM calls of one OTLP/JSON trace request, as the counts take them: { t, id, ms, client, model, path, status,
+ * failed, skill, skillName, skillVersion, run, tokensIn, tokensOut }. A span is a call when it has
+ * gen_ai.request.model; its run is its trace when it has a parent (the caller's trace), else none.
+ */
+export function callsOf(request) {
+  const out = [];
+  for (const rs of Array.isArray(request?.resourceSpans) ? request.resourceSpans : []) {
+    for (const ss of Array.isArray(rs?.scopeSpans) ? rs.scopeSpans : []) {
+      for (const span of Array.isArray(ss?.spans) ? ss.spans : []) {
+        const a = Object.fromEntries((Array.isArray(span?.attributes) ? span.attributes : []).map((x) => [x?.key, valueOf(x?.value)]));
+        const model = a['gen_ai.request.model'];
+        const end = ms(span?.endTimeUnixNano);
+        if (typeof model !== 'string' || !Number.isFinite(end)) continue;
+        const start = ms(span.startTimeUnixNano);
+        out.push({
+          t: new Date(end).toISOString(), id: typeof span.spanId === 'string' ? span.spanId : '', ms: Number.isFinite(start) ? end - start : null,
+          client: a['user_agent.original'], model, path: a['url.path'], status: a['http.response.status_code'],
+          failed: span.status?.code === STATUS_ERROR, skill: a['gen_ai.prompt.name'], skillName: a['gen_ai.prompt.name'],
+          skillVersion: a['gen_ai.prompt.version'], run: span.parentSpanId ? span.traceId : undefined,
+          tokensIn: a['gen_ai.usage.input_tokens'], tokensOut: a['gen_ai.usage.output_tokens'],
+        });
+      }
+    }
+  }
+  return out;
+}
+const STORE_VERSION = 3; // 3: read from OTLP/JSON traces (stores of earlier formats are read again)
 const MAX_RUNS = 5000; // the most recent runs are kept
 const MAX_FILES = 2000; // per project
 const CHUNK = 4 * 1024 * 1024;
@@ -27,7 +66,7 @@ export function declaration(dir) {
   if (!fs.existsSync(file)) return null;
   const d = readJson(file, undefined);
   if (!d || typeof d !== 'object' || Array.isArray(d)) return { error: 'invalid' };
-  if (d.format !== FORMAT || d.version !== VERSION) return { error: 'unsupported', format: String(d.format ?? '').slice(0, 80), version: String(d.version ?? '').slice(0, 20) };
+  if (d.format !== FORMAT) return { error: 'unsupported', format: String(d.format ?? '').slice(0, 80), version: String(d.version ?? '').slice(0, 20) };
   if (!Array.isArray(d.files) || !d.files.length || d.files.some((f) => typeof f !== 'string' || !f.trim())) return { error: 'invalid' };
   if (!d.files.every((f) => globParts(dir, f))) return { error: 'outside' };
   return { files: d.files.slice(0, 20) };
@@ -73,8 +112,8 @@ export function declaredFiles(root, globs) {
   return [...out].sort();
 }
 
-/** A call that was not refused, and broke off or got no answer or an error status, failed. */
-export const failed = (c) => !c.refused && (c.aborted === true || c.status === 0 || c.status >= 400);
+/** A call failed when its span's status is ERROR (callsOf). */
+export const failed = (c) => c.failed === true;
 
 const str = (v, max = 120) => (typeof v === 'string' && v ? v.slice(0, max) : '');
 const num = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
@@ -184,17 +223,17 @@ export class CallRecords {
           // A line cut short (still being written) waits for the next read
           rest = end < 0 ? text : text.slice(end + 1);
           for (const line of (end < 0 ? '' : text.slice(0, end)).split('\n')) {
-            if (!line.includes('"call"')) continue;
-            let rec;
-            try { rec = JSON.parse(line); } catch { continue; }
-            if (!rec || rec.kind !== 'call' || rec.v !== VERSION) continue; // any other line is not a call record
-            const t = Date.parse(rec.t);
-            if (!Number.isFinite(t)) continue;
-            const id = typeof rec.id === 'string' ? rec.id : '';
-            if (again && (t < f.last || (t === f.last && (!id || edge.has(id))))) continue;
-            if (t > f.last) { f.last = t; edge.clear(); }
-            if (t === f.last && id) edge.add(id);
-            addCall(s, rec);
+            if (!line.includes('"resourceSpans"')) continue;
+            let request;
+            try { request = JSON.parse(line); } catch { continue; }
+            for (const rec of callsOf(request)) { // spans that aren't LLM calls are skipped
+              const t = Date.parse(rec.t);
+              const id = rec.id;
+              if (again && (t < f.last || (t === f.last && (!id || edge.has(id))))) continue;
+              if (t > f.last) { f.last = t; edge.clear(); }
+              if (t === f.last && id) edge.add(id);
+              addCall(s, rec);
+            }
           }
         }
         f.offset = pos - Buffer.byteLength(rest);

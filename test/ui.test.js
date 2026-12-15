@@ -290,12 +290,21 @@ test('every view renders, and text from files is escaped', async () => {
 
   // Declared LLM call records: in the project's group, the calls by skill, one skill, and the section on a linked skill's page
   const at = new Date().toISOString();
-  const rec = (e) => ({ v: 1, kind: 'call', id: `c${Math.random()}`, t: at, ms: 1200, client: '<b>svc</b>', model: 'local', path: '/v1/chat/completions', status: 200, aborted: false, tokensIn: 10, tokensOut: 5, ...e });
+  const rec = (e) => ({ id: Math.random().toString(16).slice(2, 18), t: at, ms: 1200, client: '<b>svc</b>', model: 'local', path: '/v1/chat/completions', status: 200, tokensIn: 10, tokensOut: 5, ...e });
+  // Each call as an OTLP/JSON trace request with OpenTelemetry's standard attributes
+  const attr = (key, v) => (v === undefined ? null : { key, value: typeof v === 'number' ? { intValue: String(v) } : { stringValue: v } });
+  const trace = (c) => ({ resourceSpans: [{ resource: { attributes: [] }, scopeSpans: [{ scope: {}, spans: [{
+    traceId: c.run ?? 'f'.repeat(32), spanId: c.id, ...(c.run && { parentSpanId: '00f067aa0ba902b7' }), kind: 3,
+    startTimeUnixNano: `${BigInt(Date.parse(c.t) - c.ms) * 1_000_000n}`, endTimeUnixNano: `${BigInt(Date.parse(c.t)) * 1_000_000n}`,
+    attributes: [attr('gen_ai.request.model', c.model), attr('gen_ai.prompt.name', c.skillName), attr('gen_ai.prompt.version', c.skillVersion), attr('url.path', c.path),
+      attr('http.response.status_code', c.status), attr('user_agent.original', c.client), attr('gen_ai.usage.input_tokens', c.tokensIn), attr('gen_ai.usage.output_tokens', c.tokensOut)].filter(Boolean),
+    status: c.status >= 400 ? { code: 2 } : {},
+  }] }] }] });
   const calls = [rec({ skill: 'example-text-to-summary', skillName: 'example-text-to-summary', skillVersion: 'sha256:0123456789abcdef', run: 'r1' }), rec({ skill: 'example-text-to-summary@next', skillName: 'example-text-to-summary', skillLabel: 'next', skillVersion: 'sha256:fedcba9876543210', status: 500, run: 'r1' }), rec({ skill: 'example-text-to-tags', skillName: 'example-text-to-tags' }), rec({ path: '/tokenize' }), rec({ path: undefined })];
   const now = new Date();
   const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const llmDir = tmpDir('calls-project');
-  writeTree(llmDir, { 'call-records.json': { format: 'llm-call-records', version: 1, files: ['data/calls-*.jsonl'] }, [`data/calls-${day}.jsonl`]: calls.map((c) => JSON.stringify(c)).join('\n') + '\n' });
+  writeTree(llmDir, { 'call-records.json': { format: 'otlp-json', files: ['data/calls-*.jsonl'] }, [`data/calls-${day}.jsonl`]: calls.map((c) => JSON.stringify(trace(c))).join('\n') + '\n' });
   await t.openProjects();
   await t.registerProjects([llmDir]);
   for (let i = 0; i < 40 && t.usage?.calls?.[0]?.total?.calls !== 4; i++) { await t.loadUsage(); await new Promise((r) => setTimeout(r, 50)); }
@@ -313,7 +322,7 @@ test('every view renders, and text from files is escaped', async () => {
   t.renderDetail();
   let bp = els.get('detail').innerHTML;
   assert.match(bp, /Calls by skill/);
-  assert.match(bp, /<tr class="grp-row"><th colspan="11" class="mono">example-<\/th><\/tr>/);
+  assert.match(bp, /<tr class="grp-row"><th colspan="10" class="mono">example-<\/th><\/tr>/);
   assert.match(bp, /\(no skill\)/);
   assert.match(bp, /Token counting: 1 requests/);
   assert.match(bp, /example-text-to-tags<\/button> <span class="muted small"[^>]*>no SKILL\.md/);
@@ -323,8 +332,8 @@ test('every view renders, and text from files is escaped', async () => {
   t.renderDetail();
   bp = els.get('detail').innerHTML;
   assert.match(bp, /Open SKILL\.md/);
-  assert.match(bp, /<td title="sha256:fedcba9876543210">fedcba98<\/td><td>@next<\/td><td>1<\/td>/);
-  assert.match(bp, /<td title="sha256:0123456789abcdef">01234567<\/td><td>no label<\/td>/);
+  assert.match(bp, /<td title="sha256:fedcba9876543210">fedcba98<\/td><td>1<\/td>/);
+  assert.match(bp, /<td title="sha256:0123456789abcdef">01234567<\/td><td>1<\/td>/);
   assert.match(bp, /1 runs · 2 calls per run/);
   // The skill's own page has an LLM calls section, and its calls count in the list
   const own = t.inv.items.find((i) => i.source === 'agentskills' && i.name === 'example-text-to-summary');

@@ -80,42 +80,36 @@ OpenCode and Hermes are listed when their folders are there. To take one off the
 
 ## LLM call records
 
-A project can declare that it keeps records of the LLM calls it makes or passes on, so that docket-skills shows them per skill. It does so with `call-records.json` in its root folder:
+A project can declare that it keeps OpenTelemetry traces of the LLM calls it makes or passes on, so that docket-skills shows them per skill. It does so with `call-records.json` in its root folder:
 
 ```json
-{ "format": "llm-call-records", "version": 1, "files": ["data/calls-*.jsonl"] }
+{ "format": "otlp-json", "files": ["data/traces-*.jsonl"] }
 ```
 
-`files` lists the record files, relative to the project folder; `*` stands for any part of a file name (not of a folder name). A path that leads out of the project folder, or a link to a file outside it, is not read.
+`files` lists the trace files, relative to the project folder; `*` stands for any part of a file name (not of a folder name). A path that leads out of the project folder, or a link to a file outside it, is not read. Any program that writes OpenTelemetry traces in this encoding can be read.
 
-Add the project with **Add projects** (type its path and press **Add**, or tick it in the list). When it is added or listed, docket-skills reads its `call-records.json`. Another format or version is shown as a short notice on the project, and nothing is read.
+Add the project with **Add projects** (type its path and press **Add**, or tick it in the list). When it is added or listed, docket-skills reads its `call-records.json`. Another format is shown as a short notice on the project, and nothing is read.
 
-### The format: llm-call-records, version 1
+### The format: OTLP/JSON traces
 
-Each file is JSON lines, oldest first, and grows at the end. A line is a call when it has `"kind": "call"` and `"v": 1`; every other line (other kinds, other versions, text that isn't JSON, a line still being written) is skipped. A call may have these fields; any of them may be missing, and others are ignored:
+Each file is JSON lines, oldest first, and grows at the end. Each line is one OTLP/JSON `ExportTraceServiceRequest`, the body an OTLP/HTTP exporter sends to `/v1/traces`. A span is an LLM call when it has `gen_ai.request.model`; every other span and line (text that isn't JSON, a line still being written) is skipped. Only OpenTelemetry's standard span fields and attributes are read; any of them may be missing, and others are ignored:
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `t` | string | ISO 8601 time the call ended (a call without one is skipped) |
-| `id` | string | unique id of the call |
-| `ms` | integer | milliseconds the call took |
-| `client` | string | who made the call |
-| `model` | string | the model asked for |
-| `path` | string | the request path, such as `/v1/chat/completions` |
-| `status` | integer | the HTTP status the caller got; `0` for none |
-| `aborted` | boolean | the answer was cut short |
-| `refused` | string | the call was turned away before reaching the model, and why |
-| `skill` | string | the skill as named, possibly with a label: `name@label` |
-| `skillName` | string | the skill without its label |
-| `skillLabel` | string | the label |
-| `skillFile` | string | the prompt file used |
-| `skillVersion` | string | a name for the exact prompt text used, such as a hash |
-| `run` | string | an id shared by the calls of one piece of work |
-| `tokensIn`, `tokensOut` | integer | prompt and generated tokens |
+| Field or attribute | Meaning |
+| --- | --- |
+| `endTimeUnixNano` | when the call ended (a span without it is skipped) |
+| `startTimeUnixNano` | when it started; the call took the time between |
+| `spanId` | the call's id |
+| `traceId`, `parentSpanId` | a span with a parent belongs to its caller's trace: the calls of one trace are a **run** |
+| `status.code` | `2` (ERROR): the call **failed** |
+| `gen_ai.request.model` | the model asked for |
+| `gen_ai.prompt.name` | the skill (prompt template) the call used |
+| `gen_ai.prompt.version` | the exact version of that prompt, such as a hash |
+| `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` | prompt and generated tokens |
+| `url.path` | the request path, such as `/v1/chat/completions` |
+| `http.response.status_code` | the HTTP status the caller got |
+| `user_agent.original` | who made the call |
 
-A call **failed** when it was not refused and was aborted, or has status `0` or `400` or more.
-
-A request whose `path` ends in `/tokenize` or `/detokenize` (after any prefix, such as `/v1/tokenize`) only counts tokens and is not an LLM call. It is left out of every number below, runs included, and shown only as a count under **Calls by skill**. A record without `path` counts as a call.
+A request whose path ends in `/tokenize` or `/detokenize` (after any prefix, such as `/v1/tokenize`) only counts tokens and is not an LLM call. It is left out of every number below, runs included, and shown only as a count under **Calls by skill**. A span without `url.path` counts as a call.
 
 ### What is shown
 
@@ -123,10 +117,10 @@ The files are read directly and read-only, so the program writing them need not 
 
 The project's group in the list shows **LLM calls** with each skill and its calls, grouped by name prefix, and **Calls by skill** puts them in one table. For the chosen period, per skill:
 
-- **Calls**, **tokens in and out**, and **time** (`ms`) on average and at the 95th percentile (to within 5%). Refused calls have no time.
-- **Refused** and **failed** calls, each as a share of all calls.
-- **Clients**, and **runs**: the calls that share a `run`, from the first call's start (`t` minus `ms`) to the last call's end, with how many calls a run has, how long it takes and how many had a failed call.
-- **Versions of the prompt**: each `skillVersion` on its own row, with the labels it was called by (`name@next`), so a new prompt can be compared with the old one. Calls named `name@label` count under `name`.
+- **Calls**, **tokens in and out**, and **time** on average and at the 95th percentile (to within 5%).
+- **Failed** calls, as a share of all calls.
+- **Clients**, and **runs**: the calls of one trace, from the first call's start to the last call's end, with how many calls a run has, how long it takes and how many had a failed call.
+- **Versions of the prompt**: each `gen_ai.prompt.version` on its own row, so a new prompt can be compared with the old one.
 
 A skill with a folder of the same name in the Agent Skills folder links to its `SKILL.md`, and that skill's page has an **LLM calls** section.
 
